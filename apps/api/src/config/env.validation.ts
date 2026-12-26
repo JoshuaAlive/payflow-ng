@@ -27,7 +27,42 @@ class EnvironmentVariables {
 
   @IsString()
   @IsOptional()
+  FRONTEND_URL: string = 'http://localhost:3000';
+
+  @IsString()
+  @IsOptional()
   LOG_LEVEL: string = 'log';
+
+  @IsString()
+  JWT_ACCESS_SECRET!: string;
+
+  @IsString()
+  JWT_REFRESH_SECRET!: string;
+
+  @IsInt()
+  @Min(60)
+  @IsOptional()
+  JWT_ACCESS_TTL_SECONDS: number = 900; // 15 minutes
+
+  @IsInt()
+  @Min(300)
+  @IsOptional()
+  JWT_REFRESH_TTL_SECONDS: number = 604800; // 7 days
+
+  @IsInt()
+  @Min(5)
+  @IsOptional()
+  EMAIL_VERIFICATION_TTL_MINUTES: number = 1440; // 24 hours
+
+  @IsInt()
+  @Min(5)
+  @IsOptional()
+  PASSWORD_RESET_TTL_MINUTES: number = 60; // 1 hour
+
+  @IsInt()
+  @Min(60)
+  @IsOptional()
+  INVITATION_TTL_MINUTES: number = 10080; // 7 days
 }
 
 export function validateEnv(config: Record<string, unknown>) {
