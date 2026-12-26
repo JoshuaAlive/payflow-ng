@@ -1,0 +1,22 @@
+{
+  "name": "payflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PayFlow - Multi-Tenant SaaS Payroll Management Platform",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run start:dev --workspace=apps/api",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "build:api": "npm run build --workspace=apps/api",
+    "build:web": "npm run build --workspace=apps/web",
+    "build": "npm run build:api && npm run build:web",
+    "lint": "npm run lint --workspaces --if-present",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,js,jsx,json,md}\"",
+    "test:api": "npm run test --workspace=apps/api"
+  },
+  "devDependencies": {
+    "prettier": "^3.4.2"
+  }
+}
