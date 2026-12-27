@@ -61,6 +61,27 @@ enum BankVerificationStatus {
   FAILED
 }
 
+enum ComponentCategory {
+  EARNING
+  DEDUCTION
+}
+
+enum ComponentRecurrence {
+  RECURRING
+  ONE_TIME
+}
+
+enum PayrollPeriodStatus {
+  OPEN
+  CLOSED
+}
+
+enum RoundingMode {
+  HALF_UP
+  DOWN
+  UP
+}
+
 /// Initial foundation table to verify database connectivity and migrations.
 model SystemSetting {
   id          String   @id @default(uuid()) @db.Uuid
@@ -97,8 +118,11 @@ model Organisation {
   auditLogs    AuditLog[]
   departments  Department[]
   positions    Position[]
-  employees    Employee[]
-  bankAccounts EmployeeBankAccount[]
+  employees             Employee[]
+  bankAccounts          EmployeeBankAccount[]
+  salaryStructures      SalaryStructure[]
+  payrollPeriods        PayrollPeriod[]
+  statutoryRuleVersions StatutoryRuleVersion[]
 
   @@map("organisations")
 }
@@ -266,7 +290,8 @@ model Employee {
   user         User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
   department   Department?           @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   position     Position?             @relation(fields: [positionId], references: [id], onDelete: Restrict)
-  bankAccounts EmployeeBankAccount[]
+  bankAccounts     EmployeeBankAccount[]
+  salaryStructures SalaryStructure[]
 
   @@unique([organisationId, employeeNumber])
   @@unique([organisationId, email])
@@ -298,4 +323,87 @@ model EmployeeBankAccount {
   @@index([organisationId, employeeId])
   @@index([employeeId, isActive])
   @@map("employee_bank_accounts")
+}
+
+/// Effective-dated salary structure for an employee; historical versions are preserved.
+model SalaryStructure {
+  id             String    @id @default(uuid()) @db.Uuid
+  organisationId String    @map("organisation_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  basicSalary    Decimal   @map("basic_salary") @db.Decimal(18, 2)
+  effectiveFrom  DateTime  @map("effective_from")
+  effectiveTo    DateTime? @map("effective_to")
+  isActive       Boolean   @default(true) @map("is_active")
+  notes          String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  organisation Organisation      @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  employee     Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  components   SalaryComponent[]
+
+  @@index([organisationId, employeeId])
+  @@index([employeeId, effectiveFrom])
+  @@map("salary_structures")
+}
+
+model SalaryComponent {
+  id                String              @id @default(uuid()) @db.Uuid
+  salaryStructureId String              @map("salary_structure_id") @db.Uuid
+  name              String
+  category          ComponentCategory
+  recurrence        ComponentRecurrence @default(RECURRING)
+  amount            Decimal             @db.Decimal(18, 2)
+  isTaxable         Boolean             @default(true) @map("is_taxable")
+  isPensionable     Boolean             @default(false) @map("is_pensionable")
+  createdAt         DateTime            @default(now()) @map("created_at")
+
+  salaryStructure SalaryStructure @relation(fields: [salaryStructureId], references: [id], onDelete: Cascade)
+
+  @@index([salaryStructureId])
+  @@map("salary_components")
+}
+
+model PayrollPeriod {
+  id             String              @id @default(uuid()) @db.Uuid
+  organisationId String              @map("organisation_id") @db.Uuid
+  name           String
+  startDate      DateTime            @map("start_date")
+  endDate        DateTime            @map("end_date")
+  payDate        DateTime            @map("pay_date")
+  status         PayrollPeriodStatus @default(OPEN)
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, name])
+  @@index([organisationId, startDate])
+  @@map("payroll_periods")
+}
+
+/// Configurable, effective-dated statutory tax & pension rules (not hardcoded).
+model StatutoryRuleVersion {
+  id                  String       @id @default(uuid()) @db.Uuid
+  organisationId      String       @map("organisation_id") @db.Uuid
+  version             Int
+  name                String
+  effectiveFrom       DateTime     @map("effective_from")
+  effectiveTo         DateTime?    @map("effective_to")
+  isActive            Boolean      @default(true) @map("is_active")
+  payeEnabled         Boolean      @default(true) @map("paye_enabled")
+  payeBands           Json         @map("paye_bands")
+  pensionEnabled      Boolean      @default(true) @map("pension_enabled")
+  employeePensionRate Decimal      @default(8.00) @map("employee_pension_rate") @db.Decimal(5, 2)
+  employerPensionRate Decimal      @default(10.00) @map("employer_pension_rate") @db.Decimal(5, 2)
+  roundingMode        RoundingMode @default(HALF_UP) @map("rounding_mode")
+  notes               String?
+  createdAt           DateTime     @default(now()) @map("created_at")
+  updatedAt           DateTime     @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, version])
+  @@index([organisationId, effectiveFrom])
+  @@map("statutory_rule_versions")
 }

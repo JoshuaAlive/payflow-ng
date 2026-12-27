@@ -13,6 +13,7 @@ import { HealthModule } from './health/health.module';
 import { MailModule } from './notifications/mail.module';
 import { OrganisationsModule } from './organisations/organisations.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { SalariesModule } from './salaries/salaries.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -32,6 +33,7 @@ import { UsersModule } from './users/users.module';
     OrganisationsModule,
     DepartmentsModule,
     EmployeesModule,
+    SalariesModule,
   ],
   providers: [
     {

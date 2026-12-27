@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   UserCheck,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -52,6 +53,17 @@ const NAV_ITEMS: NavItem[] = [
       'ORGANISATION_OWNER',
       'COMPANY_ADMIN',
       'HR_OFFICER',
+      'PAYROLL_OFFICER',
+      'MANAGER_APPROVER',
+    ],
+  },
+  {
+    label: 'Salaries & Rules',
+    href: '/salaries',
+    icon: Wallet,
+    allowedRoles: [
+      'ORGANISATION_OWNER',
+      'COMPANY_ADMIN',
       'PAYROLL_OFFICER',
       'MANAGER_APPROVER',
     ],
