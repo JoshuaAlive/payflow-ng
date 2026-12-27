@@ -39,6 +39,9 @@ class EnvironmentVariables {
   @IsString()
   JWT_REFRESH_SECRET!: string;
 
+  @IsString()
+  BANK_ENCRYPTION_KEY!: string;
+
   @IsInt()
   @Min(60)
   @IsOptional()

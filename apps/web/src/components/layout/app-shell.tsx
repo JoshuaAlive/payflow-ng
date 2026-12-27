@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Briefcase,
   Building2,
   LayoutDashboard,
   LogOut,
@@ -9,6 +10,7 @@ import {
   PanelLeftOpen,
   Settings,
   ShieldCheck,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -30,6 +32,30 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
+  {
+    label: 'Employees',
+    href: '/employees',
+    icon: UserCheck,
+    allowedRoles: [
+      'ORGANISATION_OWNER',
+      'COMPANY_ADMIN',
+      'HR_OFFICER',
+      'PAYROLL_OFFICER',
+      'MANAGER_APPROVER',
+    ],
+  },
+  {
+    label: 'Departments',
+    href: '/departments',
+    icon: Briefcase,
+    allowedRoles: [
+      'ORGANISATION_OWNER',
+      'COMPANY_ADMIN',
+      'HR_OFFICER',
+      'PAYROLL_OFFICER',
+      'MANAGER_APPROVER',
+    ],
+  },
   {
     label: 'Team & Invites',
     href: '/team',
