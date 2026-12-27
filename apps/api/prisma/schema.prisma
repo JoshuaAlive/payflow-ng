@@ -35,6 +35,12 @@ enum InvitationStatus {
   EXPIRED
 }
 
+enum PayrollFrequency {
+  MONTHLY
+  BIWEEKLY
+  WEEKLY
+}
+
 /// Initial foundation table to verify database connectivity and migrations.
 model SystemSetting {
   id          String   @id @default(uuid()) @db.Uuid
@@ -47,20 +53,24 @@ model SystemSetting {
   @@map("system_settings")
 }
 
-/// Core tenant record (extended in Iteration 3).
+/// Core tenant record holding organisation profile and payroll settings.
 model Organisation {
-  id        String   @id @default(uuid()) @db.Uuid
-  code      String   @unique
-  name      String
-  email     String
-  phone     String?
-  address   String?
-  country   String   @default("Nigeria")
-  currency  String   @default("NGN")
-  timezone  String   @default("Africa/Lagos")
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id                 String           @id @default(uuid()) @db.Uuid
+  code               String           @unique
+  name               String
+  email              String
+  phone              String?
+  address            String?
+  registrationNumber String?          @map("registration_number")
+  logoUrl            String?          @map("logo_url")
+  country            String           @default("Nigeria")
+  currency           String           @default("NGN")
+  timezone           String           @default("Africa/Lagos")
+  payrollFrequency   PayrollFrequency @default(MONTHLY) @map("payroll_frequency")
+  defaultPayDay      Int              @default(25) @map("default_pay_day")
+  isActive           Boolean          @default(true) @map("is_active")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
 
   users       User[]
   invitations Invitation[]

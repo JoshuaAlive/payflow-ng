@@ -1,61 +1,66 @@
 'use client';
 
-import { Building2, LogOut, ShieldCheck, UserCircle2 } from 'lucide-react';
+import { ArrowRight, Building2, Mail, Settings, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import Image from 'next/image';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { ApiError, apiRequest } from '@/lib/api';
-import { AuthUser, ROLE_LABELS } from '@/types/auth';
+import { ApiError, apiRequest, resolveApiAssetUrl } from '@/lib/api';
+import { AuthUser } from '@/types/auth';
+import { DashboardSummary } from '@/types/organisation';
 
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     let active = true;
 
-    apiRequest<{ user: AuthUser }>('/auth/me')
-      .then((res) => {
+    async function load() {
+      try {
+        const me = await apiRequest<{ user: AuthUser }>('/auth/me');
         if (!active) return;
-        setUser(res.user);
-      })
-      .catch((err) => {
+        setUser(me.user);
+
+        if (me.user.organisationId) {
+          const dashboard = await apiRequest<DashboardSummary>('/organisations/dashboard');
+          if (!active) return;
+          setSummary(dashboard);
+        }
+      } catch (err) {
         if (!active) return;
         if (err instanceof ApiError && err.status === 401) {
           router.replace('/login');
           return;
         }
-        setError(err instanceof ApiError ? err.message : 'Unable to load your account.');
-      })
-      .finally(() => {
+        setError(err instanceof ApiError ? err.message : 'Unable to load dashboard.');
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    }
 
+    load();
     return () => {
       active = false;
     };
   }, [router]);
 
-  async function handleLogout() {
-    setSigningOut(true);
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-    } finally {
-      router.push('/login');
-      router.refresh();
-    }
-  }
-
   if (loading) {
     return (
-      <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
-        <div className="h-40 animate-pulse rounded-xl border border-border-subtle bg-surface" />
+      <main className="mx-auto max-w-6xl space-y-4 px-4 py-10 sm:px-6">
+        <div className="h-8 w-56 animate-pulse rounded-lg bg-slate-200" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-28 animate-pulse rounded-xl border border-border-subtle bg-surface" />
+          ))}
+        </div>
       </main>
     );
   }
@@ -70,89 +75,153 @@ export default function DashboardPage() {
     );
   }
 
+  const canManageOrg = user.role === 'ORGANISATION_OWNER' || user.role === 'COMPANY_ADMIN';
+  const logoSrc = resolveApiAssetUrl(summary?.organisation.logoUrl);
+
   return (
-    <div className="min-h-screen bg-page">
-      <header className="border-b border-border-subtle bg-surface">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <div className="inline-flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-navy text-white">
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <span className="text-lg font-semibold tracking-tight text-navy">PayFlow</span>
+    <AppShell
+      user={user}
+      pageTitle={`Welcome back, ${user.firstName}`}
+      pageDescription="Overview of your organisation workspace and account status."
+    >
+      {!user.emailVerifiedAt && (
+        <Alert variant="warning" title="Email verification pending">
+          Please verify your email address ({user.email}) using the link sent to your inbox.
+        </Alert>
+      )}
+
+      {summary && (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Card className="space-y-2">
+              <div className="flex items-center justify-between text-muted">
+                <span className="text-sm font-medium">Team members</span>
+                <Users className="h-4 w-4 text-primary" aria-hidden="true" />
+              </div>
+              <p className="text-2xl font-semibold tabular-nums text-navy">
+                {summary.metrics.totalMembers}
+              </p>
+            </Card>
+
+            <Card className="space-y-2">
+              <div className="flex items-center justify-between text-muted">
+                <span className="text-sm font-medium">Active accounts</span>
+                <UserCheck className="h-4 w-4 text-success" aria-hidden="true" />
+              </div>
+              <p className="text-2xl font-semibold tabular-nums text-navy">
+                {summary.metrics.activeMembers}
+              </p>
+            </Card>
+
+            <Card className="space-y-2">
+              <div className="flex items-center justify-between text-muted">
+                <span className="text-sm font-medium">Pending invites</span>
+                <Mail className="h-4 w-4 text-warning" aria-hidden="true" />
+              </div>
+              <p className="text-2xl font-semibold tabular-nums text-navy">
+                {summary.metrics.pendingInvitations}
+              </p>
+            </Card>
+
+            <Card className="space-y-2">
+              <div className="flex items-center justify-between text-muted">
+                <span className="text-sm font-medium">Payroll currency</span>
+                <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+              </div>
+              <p className="text-2xl font-semibold text-navy">{summary.organisation.currency}</p>
+              <p className="text-xs text-muted">{summary.organisation.timezone}</p>
+            </Card>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden text-sm text-muted sm:inline">
-              {user.firstName} {user.lastName}
-            </span>
-            <Button variant="outline" size="sm" isLoading={signingOut} onClick={handleLogout}>
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              Sign out
-            </Button>
+          <div className="grid gap-4 lg:grid-cols-3">
+            <Card className="space-y-4 lg:col-span-2">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  {logoSrc ? (
+                    <Image
+                      src={logoSrc}
+                      alt={`${summary.organisation.name} logo`}
+                      width={48}
+                      height={48}
+                      unoptimized
+                      className="h-12 w-12 rounded-lg border border-border-subtle object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-border-subtle bg-primary-tint text-primary">
+                      <Building2 className="h-6 w-6" aria-hidden="true" />
+                    </div>
+                  )}
+                  <div>
+                    <h2 className="text-base font-semibold text-navy">
+                      {summary.organisation.name}
+                    </h2>
+                    <p className="text-xs text-muted">Code: {summary.organisation.code}</p>
+                  </div>
+                </div>
+                <Badge variant={summary.organisation.isActive ? 'success' : 'danger'}>
+                  {summary.organisation.isActive ? 'Active tenant' : 'Inactive'}
+                </Badge>
+              </div>
+
+              <dl className="grid gap-3 border-t border-border-subtle pt-4 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs text-muted">Business email</dt>
+                  <dd className="mt-0.5 font-medium text-ink">{summary.organisation.email}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">Country</dt>
+                  <dd className="mt-0.5 font-medium text-ink">{summary.organisation.country}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">Payroll frequency</dt>
+                  <dd className="mt-0.5 font-medium capitalize text-ink">
+                    {summary.organisation.payrollFrequency.toLowerCase()}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">Default pay day</dt>
+                  <dd className="mt-0.5 font-medium tabular-nums text-ink">
+                    Day {summary.organisation.defaultPayDay}
+                  </dd>
+                </div>
+              </dl>
+            </Card>
+
+            <Card className="space-y-3">
+              <h2 className="text-base font-semibold text-navy">Quick actions</h2>
+              {canManageOrg ? (
+                <div className="space-y-2">
+                  <Link
+                    href="/settings/organisation"
+                    className="flex items-center justify-between rounded-lg border border-border-subtle px-3.5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-primary-tint"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Settings className="h-4 w-4 text-primary" aria-hidden="true" />
+                      Organisation settings
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    href="/team"
+                    className="flex items-center justify-between rounded-lg border border-border-subtle px-3.5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-primary-tint"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Users className="h-4 w-4 text-primary" aria-hidden="true" />
+                      Manage team & invites
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                  </Link>
+                </div>
+              ) : (
+                <p className="text-sm text-muted">
+                  Employee records, payslips, and self-service features will appear here as they are
+                  released in upcoming iterations.
+                </p>
+              )}
+            </Card>
           </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-10 sm:px-6">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-navy">
-            Welcome back, {user.firstName}
-          </h1>
-          <p className="mt-1 text-sm text-muted">
-            Your PayFlow account is authenticated. Full organisation management arrives in Iteration
-            3.
-          </p>
-        </div>
-
-        {!user.emailVerifiedAt && (
-          <Alert variant="warning" title="Email verification pending">
-            Please verify your email address ({user.email}) using the link sent to your inbox.
-          </Alert>
-        )}
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Card className="space-y-3">
-            <div className="flex items-center gap-2 text-navy">
-              <UserCircle2 className="h-5 w-5 text-primary" aria-hidden="true" />
-              <h2 className="text-base font-semibold">Account details</h2>
-            </div>
-            <dl className="space-y-2 text-sm">
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted">Email</dt>
-                <dd className="font-medium text-ink">{user.email}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <dt className="text-muted">Role</dt>
-                <dd>
-                  <Badge variant="info">{ROLE_LABELS[user.role]}</Badge>
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <dt className="text-muted">Account status</dt>
-                <dd>
-                  <Badge variant={user.status === 'ACTIVE' ? 'success' : 'warning'}>
-                    {user.status === 'ACTIVE' ? 'Active' : 'Pending verification'}
-                  </Badge>
-                </dd>
-              </div>
-            </dl>
-          </Card>
-
-          <Card className="space-y-3">
-            <div className="flex items-center gap-2 text-navy">
-              <Building2 className="h-5 w-5 text-primary" aria-hidden="true" />
-              <h2 className="text-base font-semibold">Organisation context</h2>
-            </div>
-            <p className="text-sm text-ink">
-              {user.organisationName ?? 'No organisation assigned'}
-            </p>
-            <p className="text-xs text-muted">
-              Organisation profile, logo upload, currency/timezone settings, and team management
-              will be added in Iteration 3.
-            </p>
-          </Card>
-        </div>
-      </main>
-    </div>
+        </>
+      )}
+    </AppShell>
   );
 }

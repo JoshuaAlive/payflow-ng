@@ -1,4 +1,15 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
@@ -141,6 +152,40 @@ export class AuthController {
     @Req() req: Request,
   ) {
     return this.authService.createInvitation(user, dto, this.getMetadata(req));
+  }
+
+  @Get('invitations')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List invitations for the current organisation' })
+  listInvitations(@CurrentUser() user: AuthUser) {
+    return this.authService.listInvitations(user);
+  }
+
+  @Post('invitations/:id/resend')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Resend a pending organisation invitation' })
+  resendInvitation(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ) {
+    return this.authService.resendInvitation(user, id, this.getMetadata(req));
+  }
+
+  @Post('invitations/:id/revoke')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke a pending organisation invitation' })
+  revokeInvitation(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ) {
+    return this.authService.revokeInvitation(user, id, this.getMetadata(req));
   }
 
   @Public()

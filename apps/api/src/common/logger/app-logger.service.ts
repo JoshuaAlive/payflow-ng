@@ -13,7 +13,11 @@ export class AppLogger extends ConsoleLogger {
       this.writeJson('info', message, context);
       return;
     }
-    super.log(message, context);
+    if (context !== undefined) {
+      super.log(message, context);
+    } else {
+      super.log(message);
+    }
   }
 
   override error(message: unknown, stack?: string, context?: string): void {
@@ -21,7 +25,13 @@ export class AppLogger extends ConsoleLogger {
       this.writeJson('error', message, context, stack);
       return;
     }
-    super.error(message, stack, context);
+    if (context !== undefined) {
+      super.error(message, stack, context);
+    } else if (stack !== undefined) {
+      super.error(message, stack);
+    } else {
+      super.error(message);
+    }
   }
 
   override warn(message: unknown, context?: string): void {
@@ -29,7 +39,11 @@ export class AppLogger extends ConsoleLogger {
       this.writeJson('warn', message, context);
       return;
     }
-    super.warn(message, context);
+    if (context !== undefined) {
+      super.warn(message, context);
+    } else {
+      super.warn(message);
+    }
   }
 
   private writeJson(

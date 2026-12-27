@@ -571,6 +571,123 @@ export class AuthService {
     };
   }
 
+  async listInvitations(actor: AuthUser) {
+    if (!actor.organisationId) {
+      throw new ForbiddenException('You must belong to an organisation to view invitations');
+    }
+
+    return this.prisma.invitation.findMany({
+      where: { organisationId: actor.organisationId },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        status: true,
+        expiresAt: true,
+        acceptedAt: true,
+        createdAt: true,
+        invitedBy: {
+          select: { firstName: true, lastName: true, email: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async resendInvitation(actor: AuthUser, invitationId: string, meta: RequestMetadata) {
+    if (!actor.organisationId) {
+      throw new ForbiddenException('You must belong to an organisation to manage invitations');
+    }
+
+    const invitation = await this.prisma.invitation.findFirst({
+      where: { id: invitationId, organisationId: actor.organisationId },
+      include: { organisation: { select: { name: true } } },
+    });
+
+    if (!invitation) {
+      throw new NotFoundException('Invitation not found in this organisation');
+    }
+
+    if (invitation.status !== InvitationStatus.PENDING) {
+      throw new BadRequestException('Only pending invitations can be resent');
+    }
+
+    const rawToken = generateOpaqueToken();
+    const expiresAt = new Date(Date.now() + this.invitationTtlMinutes * 60_000);
+
+    const updated = await this.prisma.invitation.update({
+      where: { id: invitation.id },
+      data: {
+        tokenHash: hashToken(rawToken),
+        expiresAt,
+      },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        status: true,
+        expiresAt: true,
+      },
+    });
+
+    await this.mailService.sendInvitation(invitation.email, invitation.organisation.name, rawToken);
+
+    await this.auditService.record({
+      organisationId: actor.organisationId,
+      userId: actor.id,
+      action: 'AUTH_INVITATION_RESENT',
+      resourceType: 'Invitation',
+      resourceId: invitation.id,
+      newValues: { email: invitation.email, expiresAt },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return updated;
+  }
+
+  async revokeInvitation(actor: AuthUser, invitationId: string, meta: RequestMetadata) {
+    if (!actor.organisationId) {
+      throw new ForbiddenException('You must belong to an organisation to manage invitations');
+    }
+
+    const invitation = await this.prisma.invitation.findFirst({
+      where: { id: invitationId, organisationId: actor.organisationId },
+    });
+
+    if (!invitation) {
+      throw new NotFoundException('Invitation not found in this organisation');
+    }
+
+    if (invitation.status !== InvitationStatus.PENDING) {
+      throw new BadRequestException('Only pending invitations can be revoked');
+    }
+
+    const updated = await this.prisma.invitation.update({
+      where: { id: invitation.id },
+      data: { status: InvitationStatus.REVOKED },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        status: true,
+      },
+    });
+
+    await this.auditService.record({
+      organisationId: actor.organisationId,
+      userId: actor.id,
+      action: 'AUTH_INVITATION_REVOKED',
+      resourceType: 'Invitation',
+      resourceId: invitation.id,
+      newValues: { email: invitation.email, status: InvitationStatus.REVOKED },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return updated;
+  }
+
   async acceptInvitation(dto: AcceptInvitationDto, meta: RequestMetadata) {
     const invitation = await this.prisma.invitation.findUnique({
       where: { tokenHash: hashToken(dto.token) },

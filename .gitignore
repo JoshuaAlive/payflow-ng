@@ -19,6 +19,10 @@ logs/
 *.log
 npm-debug.log*
 
+# Uploaded files (dev storage)
+uploads/
+apps/api/uploads/
+
 # OS & IDE
 .DS_Store
 Thumbs.db
