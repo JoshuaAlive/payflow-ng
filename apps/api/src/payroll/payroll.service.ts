@@ -8,7 +8,12 @@ import { EmploymentStatus, PayrollRunStatus, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, RequestMetadata } from '../auth/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
-import { PayeBandRule, PayrollCalculatorService } from './payroll-calculator.service';
+import { AdjustPayrollItemDto, CancelPayrollRunDto } from './dto/payroll.dto';
+import {
+  PayeBandRule,
+  PayrollCalculatorService,
+  SalaryComponentInput,
+} from './payroll-calculator.service';
 
 export interface CalculationIssue {
   employeeId: string;
@@ -27,10 +32,13 @@ export class PayrollService {
     private readonly auditService: AuditService,
   ) {}
 
-  async listRuns(actor: AuthUser) {
+  async listRuns(actor: AuthUser, status?: PayrollRunStatus) {
     const orgId = this.requireOrganisationId(actor);
     const runs = await this.prisma.payrollRun.findMany({
-      where: { organisationId: orgId },
+      where: {
+        organisationId: orgId,
+        ...(status ? { status } : {}),
+      },
       include: {
         payrollPeriod: {
           select: { id: true, name: true, startDate: true, endDate: true, payDate: true },
@@ -95,8 +103,256 @@ export class PayrollService {
         otherDeductions: Number(item.otherDeductions),
         totalDeductions: Number(item.totalDeductions),
         netSalary: Number(item.netSalary),
+        adjustmentBonus: Number(item.adjustmentBonus),
+        adjustmentDeduction: Number(item.adjustmentDeduction),
       })),
     };
+  }
+
+  async adjustItem(
+    actor: AuthUser,
+    runId: string,
+    itemId: string,
+    dto: AdjustPayrollItemDto,
+    meta: RequestMetadata,
+  ) {
+    const orgId = this.requireOrganisationId(actor);
+
+    const run = await this.prisma.payrollRun.findFirst({
+      where: { id: runId, organisationId: orgId },
+      include: { statutoryRule: true },
+    });
+    if (!run) {
+      throw new NotFoundException('Payroll run not found in this organisation');
+    }
+
+    if (
+      run.status !== PayrollRunStatus.DRAFT &&
+      run.status !== PayrollRunStatus.READY_FOR_REVIEW &&
+      run.status !== PayrollRunStatus.REJECTED
+    ) {
+      throw new BadRequestException(
+        `Payroll run is ${run.status} and cannot be edited before approval.`,
+      );
+    }
+
+    const item = await this.prisma.payrollItem.findFirst({
+      where: { id: itemId, payrollRunId: run.id },
+    });
+    if (!item) {
+      throw new NotFoundException('Payroll item not found in this run');
+    }
+
+    const storedInputs = item.calculationInputs as unknown as {
+      basicSalary: number;
+      components: SalaryComponentInput[];
+    };
+
+    const adjustmentBonus = dto.adjustmentBonus ?? Number(item.adjustmentBonus);
+    const adjustmentDeduction = dto.adjustmentDeduction ?? Number(item.adjustmentDeduction);
+    const adjustmentNote =
+      dto.adjustmentNote !== undefined ? dto.adjustmentNote.trim() || null : item.adjustmentNote;
+
+    const calc = this.calculator.calculate({
+      basicSalary: storedInputs.basicSalary,
+      components: storedInputs.components ?? [],
+      statutoryRule: {
+        id: run.statutoryRule.id,
+        version: run.statutoryRule.version,
+        name: run.statutoryRule.name,
+        payeEnabled: run.statutoryRule.payeEnabled,
+        payeBands: (run.statutoryRule.payeBands as unknown as PayeBandRule[]) ?? [],
+        pensionEnabled: run.statutoryRule.pensionEnabled,
+        employeePensionRate: Number(run.statutoryRule.employeePensionRate),
+        employerPensionRate: Number(run.statutoryRule.employerPensionRate),
+        roundingMode: run.statutoryRule.roundingMode,
+      },
+      attendanceBonus: adjustmentBonus,
+      attendanceDeduction: adjustmentDeduction,
+    });
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.payrollItem.update({
+        where: { id: item.id },
+        data: {
+          basicSalary: new Prisma.Decimal(calc.basicSalary.toFixed(2)),
+          totalAllowances: new Prisma.Decimal(calc.totalAllowances.toFixed(2)),
+          grossSalary: new Prisma.Decimal(calc.grossSalary.toFixed(2)),
+          payeTax: new Prisma.Decimal(calc.payeTax.toFixed(2)),
+          employeePension: new Prisma.Decimal(calc.employeePension.toFixed(2)),
+          employerPension: new Prisma.Decimal(calc.employerPension.toFixed(2)),
+          otherDeductions: new Prisma.Decimal(calc.otherDeductions.toFixed(2)),
+          totalDeductions: new Prisma.Decimal(calc.totalDeductions.toFixed(2)),
+          netSalary: new Prisma.Decimal(calc.netSalary.toFixed(2)),
+          adjustmentBonus: new Prisma.Decimal(adjustmentBonus.toFixed(2)),
+          adjustmentDeduction: new Prisma.Decimal(adjustmentDeduction.toFixed(2)),
+          adjustmentNote,
+          earningsBreakdown: calc.earningsBreakdown as unknown as Prisma.InputJsonValue,
+          deductionsBreakdown: calc.deductionsBreakdown as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      const allItems = await tx.payrollItem.findMany({ where: { payrollRunId: run.id } });
+      const totals = allItems.reduce(
+        (acc, row) => ({
+          totalGross: acc.totalGross + Number(row.grossSalary),
+          totalTax: acc.totalTax + Number(row.payeTax),
+          totalEmployeePension: acc.totalEmployeePension + Number(row.employeePension),
+          totalEmployerPension: acc.totalEmployerPension + Number(row.employerPension),
+          totalOtherDeductions: acc.totalOtherDeductions + Number(row.otherDeductions),
+          totalDeductions: acc.totalDeductions + Number(row.totalDeductions),
+          totalNet: acc.totalNet + Number(row.netSalary),
+        }),
+        {
+          totalGross: 0,
+          totalTax: 0,
+          totalEmployeePension: 0,
+          totalEmployerPension: 0,
+          totalOtherDeductions: 0,
+          totalDeductions: 0,
+          totalNet: 0,
+        },
+      );
+
+      await tx.payrollRun.update({
+        where: { id: run.id },
+        data: {
+          totalGross: new Prisma.Decimal(totals.totalGross.toFixed(2)),
+          totalTax: new Prisma.Decimal(totals.totalTax.toFixed(2)),
+          totalEmployeePension: new Prisma.Decimal(totals.totalEmployeePension.toFixed(2)),
+          totalEmployerPension: new Prisma.Decimal(totals.totalEmployerPension.toFixed(2)),
+          totalOtherDeductions: new Prisma.Decimal(totals.totalOtherDeductions.toFixed(2)),
+          totalDeductions: new Prisma.Decimal(totals.totalDeductions.toFixed(2)),
+          totalNet: new Prisma.Decimal(totals.totalNet.toFixed(2)),
+        },
+      });
+    });
+
+    await this.auditService.record({
+      organisationId: orgId,
+      userId: actor.id,
+      action: 'PAYROLL_ITEM_ADJUSTED',
+      resourceType: 'PayrollItem',
+      resourceId: item.id,
+      previousValues: {
+        adjustmentBonus: Number(item.adjustmentBonus),
+        adjustmentDeduction: Number(item.adjustmentDeduction),
+        netSalary: Number(item.netSalary),
+      },
+      newValues: {
+        adjustmentBonus,
+        adjustmentDeduction,
+        adjustmentNote,
+        netSalary: calc.netSalary,
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return this.getRun(actor, run.id);
+  }
+
+  async submitRun(actor: AuthUser, runId: string, meta: RequestMetadata) {
+    const orgId = this.requireOrganisationId(actor);
+    const run = await this.prisma.payrollRun.findFirst({
+      where: { id: runId, organisationId: orgId },
+    });
+    if (!run) {
+      throw new NotFoundException('Payroll run not found in this organisation');
+    }
+
+    if (
+      run.status !== PayrollRunStatus.READY_FOR_REVIEW &&
+      run.status !== PayrollRunStatus.DRAFT &&
+      run.status !== PayrollRunStatus.REJECTED
+    ) {
+      throw new BadRequestException(
+        `Payroll run is currently ${run.status} and cannot be submitted.`,
+      );
+    }
+
+    if (run.employeeCount === 0) {
+      throw new BadRequestException('Cannot submit a payroll run with zero eligible employees.');
+    }
+
+    const issues = (run.calculationIssues as unknown as CalculationIssue[] | null) ?? [];
+    if (issues.some((i) => i.blocking)) {
+      throw new BadRequestException(
+        'Resolve all blocking calculation issues before submitting payroll for approval.',
+      );
+    }
+
+    const updated = await this.prisma.payrollRun.update({
+      where: { id: run.id },
+      data: {
+        status: PayrollRunStatus.SUBMITTED,
+        submittedAt: new Date(),
+      },
+    });
+
+    await this.auditService.record({
+      organisationId: orgId,
+      userId: actor.id,
+      action: 'PAYROLL_SUBMITTED',
+      resourceType: 'PayrollRun',
+      resourceId: run.id,
+      previousValues: { status: run.status },
+      newValues: {
+        status: PayrollRunStatus.SUBMITTED,
+        employeeCount: run.employeeCount,
+        totalNet: Number(run.totalNet),
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return this.getRun(actor, updated.id);
+  }
+
+  async cancelRun(actor: AuthUser, runId: string, dto: CancelPayrollRunDto, meta: RequestMetadata) {
+    const orgId = this.requireOrganisationId(actor);
+    const run = await this.prisma.payrollRun.findFirst({
+      where: { id: runId, organisationId: orgId },
+    });
+    if (!run) {
+      throw new NotFoundException('Payroll run not found in this organisation');
+    }
+
+    if (
+      run.status !== PayrollRunStatus.DRAFT &&
+      run.status !== PayrollRunStatus.READY_FOR_REVIEW &&
+      run.status !== PayrollRunStatus.REJECTED
+    ) {
+      throw new BadRequestException(
+        `Payroll run is currently ${run.status} and cannot be cancelled.`,
+      );
+    }
+
+    const updated = await this.prisma.payrollRun.update({
+      where: { id: run.id },
+      data: {
+        status: PayrollRunStatus.CANCELLED,
+        cancelledAt: new Date(),
+        cancellationReason: dto.reason?.trim() || null,
+      },
+    });
+
+    await this.auditService.record({
+      organisationId: orgId,
+      userId: actor.id,
+      action: 'PAYROLL_CANCELLED',
+      resourceType: 'PayrollRun',
+      resourceId: run.id,
+      previousValues: { status: run.status },
+      newValues: {
+        status: PayrollRunStatus.CANCELLED,
+        reason: dto.reason?.trim() || null,
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return this.getRun(actor, updated.id);
   }
 
   async calculateForPeriod(actor: AuthUser, payrollPeriodId: string, meta: RequestMetadata) {

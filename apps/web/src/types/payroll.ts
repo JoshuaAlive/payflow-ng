@@ -37,6 +37,9 @@ export interface PayrollItem {
   otherDeductions: number;
   totalDeductions: number;
   netSalary: number;
+  adjustmentBonus?: number;
+  adjustmentDeduction?: number;
+  adjustmentNote?: string | null;
   earningsBreakdown: BreakdownLine[];
   deductionsBreakdown: BreakdownLine[];
   employee: {
@@ -65,6 +68,9 @@ export interface PayrollRun {
   totalNet: number;
   calculationIssues: CalculationIssue[] | null;
   calculatedAt: string;
+  submittedAt?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
   payrollPeriod: {
     id: string;
     name: string;

@@ -443,7 +443,11 @@ model PayrollRun {
   totalDeductions       Decimal          @default(0) @map("total_deductions") @db.Decimal(18, 2)
   totalNet              Decimal          @default(0) @map("total_net") @db.Decimal(18, 2)
   calculationIssues     Json?            @map("calculation_issues")
+  notes                 String?
   calculatedAt          DateTime         @default(now()) @map("calculated_at")
+  submittedAt           DateTime?        @map("submitted_at")
+  cancelledAt           DateTime?        @map("cancelled_at")
+  cancellationReason    String?          @map("cancellation_reason")
   createdAt             DateTime         @default(now()) @map("created_at")
   updatedAt             DateTime         @updatedAt @map("updated_at")
 
@@ -473,6 +477,9 @@ model PayrollItem {
   otherDeductions     Decimal  @map("other_deductions") @db.Decimal(18, 2)
   totalDeductions     Decimal  @map("total_deductions") @db.Decimal(18, 2)
   netSalary           Decimal  @map("net_salary") @db.Decimal(18, 2)
+  adjustmentBonus     Decimal  @default(0) @map("adjustment_bonus") @db.Decimal(18, 2)
+  adjustmentDeduction Decimal  @default(0) @map("adjustment_deduction") @db.Decimal(18, 2)
+  adjustmentNote      String?  @map("adjustment_note")
   earningsBreakdown   Json     @map("earnings_breakdown")
   deductionsBreakdown Json     @map("deductions_breakdown")
   calculationInputs   Json     @map("calculation_inputs")

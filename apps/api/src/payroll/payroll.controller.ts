@@ -1,14 +1,26 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Role } from '@prisma/client';
+import { PayrollRunStatus, Role } from '@prisma/client';
 import { Request } from 'express';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { AuthUser } from '../auth/types/auth-user.type';
-import { CalculatePayrollDto } from './dto/payroll.dto';
+import { AdjustPayrollItemDto, CalculatePayrollDto, CancelPayrollRunDto } from './dto/payroll.dto';
 import { PayrollService } from './payroll.service';
 
-@ApiTags('Payroll Calculation')
+@ApiTags('Payroll Processing')
 @ApiBearerAuth()
 @Controller('payroll')
 export class PayrollController {
@@ -17,8 +29,8 @@ export class PayrollController {
   @Get('runs')
   @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN, Role.PAYROLL_OFFICER, Role.MANAGER_APPROVER)
   @ApiOperation({ summary: 'List payroll runs for the current organisation' })
-  listRuns(@CurrentUser() user: AuthUser) {
-    return this.payrollService.listRuns(user);
+  listRuns(@CurrentUser() user: AuthUser, @Query('status') status?: PayrollRunStatus) {
+    return this.payrollService.listRuns(user, status);
   }
 
   @Get('runs/:id')
@@ -33,6 +45,55 @@ export class PayrollController {
   @ApiOperation({ summary: 'Calculate or recalculate payroll for a selected period' })
   calculate(@CurrentUser() user: AuthUser, @Body() dto: CalculatePayrollDto, @Req() req: Request) {
     return this.payrollService.calculateForPeriod(user, dto.payrollPeriodId, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Patch('runs/:id/items/:itemId/adjust')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN, Role.PAYROLL_OFFICER)
+  @ApiOperation({
+    summary: 'Apply a pre-submission bonus or deduction adjustment to an employee item',
+  })
+  adjustItem(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('itemId', new ParseUUIDPipe()) itemId: string,
+    @Body() dto: AdjustPayrollItemDto,
+    @Req() req: Request,
+  ) {
+    return this.payrollService.adjustItem(user, id, itemId, dto, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Post('runs/:id/submit')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN, Role.PAYROLL_OFFICER)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Submit a payroll run for managerial approval' })
+  submitRun(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ) {
+    return this.payrollService.submitRun(user, id, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Post('runs/:id/cancel')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN, Role.PAYROLL_OFFICER)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Cancel an unsubmitted payroll run' })
+  cancelRun(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: CancelPayrollRunDto,
+    @Req() req: Request,
+  ) {
+    return this.payrollService.cancelRun(user, id, dto, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
