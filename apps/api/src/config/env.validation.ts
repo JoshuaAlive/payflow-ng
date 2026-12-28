@@ -42,6 +42,10 @@ class EnvironmentVariables {
   @IsString()
   BANK_ENCRYPTION_KEY!: string;
 
+  @IsString()
+  @IsOptional()
+  PAYMENT_WEBHOOK_SECRET: string = 'dev-sandbox-webhook-secret-change-in-prod';
+
   @IsInt()
   @Min(60)
   @IsOptional()

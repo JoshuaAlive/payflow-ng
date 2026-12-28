@@ -100,6 +100,30 @@ enum ApprovalDecision {
   REJECTED
 }
 
+enum PaymentProvider {
+  SANDBOX
+  PAYSTACK
+  FLUTTERWAVE
+  MONNIFY
+}
+
+enum PaymentBatchStatus {
+  PENDING
+  PROCESSING
+  PARTIALLY_PAID
+  PAID
+  FAILED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCESSFUL
+  FAILED
+  REVERSED
+  REQUIRES_INVESTIGATION
+}
+
 /// Initial foundation table to verify database connectivity and migrations.
 model SystemSetting {
   id          String   @id @default(uuid()) @db.Uuid
@@ -142,6 +166,8 @@ model Organisation {
   payrollPeriods        PayrollPeriod[]
   statutoryRuleVersions StatutoryRuleVersion[]
   payrollRuns           PayrollRun[]
+  paymentBatches        PaymentBatch[]
+  paymentTransactions   PaymentTransaction[]
 
   @@map("organisations")
 }
@@ -169,6 +195,7 @@ model User {
   preparedPayrollRuns PayrollRun[]        @relation("PreparedPayrollRuns")
   approvedPayrollRuns PayrollRun[]        @relation("ApprovedPayrollRuns")
   payrollApprovals    PayrollApproval[]
+  initiatedBatches    PaymentBatch[]      @relation("InitiatedPaymentBatches")
 
   @@index([organisationId])
   @@index([email])
@@ -315,6 +342,7 @@ model Employee {
   bankAccounts     EmployeeBankAccount[]
   salaryStructures SalaryStructure[]
   payrollItems     PayrollItem[]
+  paymentRecords   PaymentTransaction[]
 
   @@unique([organisationId, employeeNumber])
   @@unique([organisationId, email])
@@ -342,6 +370,7 @@ model EmployeeBankAccount {
 
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payments     PaymentTransaction[]
 
   @@index([organisationId, employeeId])
   @@index([employeeId, isActive])
@@ -469,6 +498,8 @@ model PayrollRun {
   approvedBy    User?                @relation("ApprovedPayrollRuns", fields: [approvedById], references: [id], onDelete: Restrict)
   items         PayrollItem[]
   approvals     PayrollApproval[]
+  paymentBatch  PaymentBatch?
+  payments      PaymentTransaction[]
 
   @@unique([organisationId, payrollPeriodId])
   @@index([organisationId, status])
@@ -498,8 +529,9 @@ model PayrollItem {
   calculationInputs   Json     @map("calculation_inputs")
   createdAt           DateTime @default(now()) @map("created_at")
 
-  payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
-  employee   Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  payrollRun PayrollRun          @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employee   Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  payment    PaymentTransaction?
 
   @@unique([payrollRunId, employeeId])
   @@index([employeeId])
@@ -520,4 +552,58 @@ model PayrollApproval {
 
   @@index([payrollRunId, decidedAt])
   @@map("payroll_approvals")
+}
+
+/// Payment batch created for an approved payroll run.
+model PaymentBatch {
+  id             String             @id @default(uuid()) @db.Uuid
+  organisationId String             @map("organisation_id") @db.Uuid
+  payrollRunId   String             @unique @map("payroll_run_id") @db.Uuid
+  provider       PaymentProvider    @default(SANDBOX)
+  totalAmount    Decimal            @map("total_amount") @db.Decimal(18, 2)
+  employeeCount  Int                @map("employee_count")
+  status         PaymentBatchStatus @default(PENDING)
+  initiatedById  String             @map("initiated_by_id") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  organisation Organisation         @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  payrollRun   PayrollRun           @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
+  initiatedBy  User                 @relation("InitiatedPaymentBatches", fields: [initiatedById], references: [id], onDelete: Restrict)
+  transactions PaymentTransaction[]
+
+  @@index([organisationId, status])
+  @@map("payment_batches")
+}
+
+/// Individual employee salary transfer record with unique reference & idempotency key.
+model PaymentTransaction {
+  id                String          @id @default(uuid()) @db.Uuid
+  organisationId    String          @map("organisation_id") @db.Uuid
+  paymentBatchId    String          @map("payment_batch_id") @db.Uuid
+  payrollRunId      String          @map("payroll_run_id") @db.Uuid
+  payrollItemId     String          @unique @map("payroll_item_id") @db.Uuid
+  employeeId        String          @map("employee_id") @db.Uuid
+  bankAccountId     String          @map("bank_account_id") @db.Uuid
+  amount            Decimal         @db.Decimal(18, 2)
+  paymentReference  String          @unique @map("payment_reference")
+  idempotencyKey    String          @unique @map("idempotency_key")
+  providerReference String?         @map("provider_reference")
+  status            PaymentStatus   @default(PENDING)
+  failureReason     String?         @map("failure_reason")
+  retryCount        Int             @default(0) @map("retry_count")
+  paidAt            DateTime?       @map("paid_at")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  organisation Organisation        @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  paymentBatch PaymentBatch        @relation(fields: [paymentBatchId], references: [id], onDelete: Cascade)
+  payrollRun   PayrollRun          @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
+  payrollItem  PayrollItem         @relation(fields: [payrollItemId], references: [id], onDelete: Restrict)
+  employee     Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  bankAccount  EmployeeBankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
+
+  @@index([organisationId, status])
+  @@index([paymentBatchId, status])
+  @@map("payment_transactions")
 }

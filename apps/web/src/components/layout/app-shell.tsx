@@ -5,6 +5,7 @@ import {
   Building2,
   Calculator,
   CheckSquare,
+  CreditCard,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -86,6 +87,17 @@ const NAV_ITEMS: NavItem[] = [
     href: '/approvals',
     icon: CheckSquare,
     allowedRoles: ['ORGANISATION_OWNER', 'COMPANY_ADMIN', 'MANAGER_APPROVER'],
+  },
+  {
+    label: 'Payments',
+    href: '/payments',
+    icon: CreditCard,
+    allowedRoles: [
+      'ORGANISATION_OWNER',
+      'COMPANY_ADMIN',
+      'PAYROLL_OFFICER',
+      'MANAGER_APPROVER',
+    ],
   },
   {
     label: 'Team & Invites',
