@@ -17,7 +17,13 @@ import { Request } from 'express';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { AuthUser } from '../auth/types/auth-user.type';
-import { AdjustPayrollItemDto, CalculatePayrollDto, CancelPayrollRunDto } from './dto/payroll.dto';
+import {
+  AdjustPayrollItemDto,
+  ApprovePayrollRunDto,
+  CalculatePayrollDto,
+  CancelPayrollRunDto,
+  RejectPayrollRunDto,
+} from './dto/payroll.dto';
 import { PayrollService } from './payroll.service';
 
 @ApiTags('Payroll Processing')
@@ -78,6 +84,45 @@ export class PayrollController {
     @Req() req: Request,
   ) {
     return this.payrollService.submitRun(user, id, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Get('approvals/pending')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN, Role.MANAGER_APPROVER)
+  @ApiOperation({ summary: 'List payroll runs awaiting managerial approval' })
+  listPendingApprovals(@CurrentUser() user: AuthUser) {
+    return this.payrollService.listPendingApprovals(user);
+  }
+
+  @Post('runs/:id/approve')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN, Role.MANAGER_APPROVER)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Approve a submitted payroll run (enforces separation of duties)' })
+  approveRun(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ApprovePayrollRunDto,
+    @Req() req: Request,
+  ) {
+    return this.payrollService.approveRun(user, id, dto, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Post('runs/:id/reject')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN, Role.MANAGER_APPROVER)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reject a submitted payroll run with a required reason' })
+  rejectRun(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: RejectPayrollRunDto,
+    @Req() req: Request,
+  ) {
+    return this.payrollService.rejectRun(user, id, dto, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });

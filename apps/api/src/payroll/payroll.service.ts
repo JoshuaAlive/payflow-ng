@@ -4,11 +4,16 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EmploymentStatus, PayrollRunStatus, Prisma } from '@prisma/client';
+import { ApprovalDecision, EmploymentStatus, PayrollRunStatus, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, RequestMetadata } from '../auth/types/auth-user.type';
 import { PrismaService } from '../prisma/prisma.service';
-import { AdjustPayrollItemDto, CancelPayrollRunDto } from './dto/payroll.dto';
+import {
+  AdjustPayrollItemDto,
+  ApprovePayrollRunDto,
+  CancelPayrollRunDto,
+  RejectPayrollRunDto,
+} from './dto/payroll.dto';
 import {
   PayeBandRule,
   PayrollCalculatorService,
@@ -49,11 +54,18 @@ export class PayrollService {
         preparedBy: {
           select: { id: true, firstName: true, lastName: true, email: true },
         },
+        approvedBy: {
+          select: { id: true, firstName: true, lastName: true, email: true },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
 
     return runs.map((run) => this.serializeRun(run));
+  }
+
+  async listPendingApprovals(actor: AuthUser) {
+    return this.listRuns(actor, PayrollRunStatus.SUBMITTED);
   }
 
   async getRun(actor: AuthUser, runId: string) {
@@ -67,6 +79,17 @@ export class PayrollService {
         },
         preparedBy: {
           select: { id: true, firstName: true, lastName: true, email: true },
+        },
+        approvedBy: {
+          select: { id: true, firstName: true, lastName: true, email: true },
+        },
+        approvals: {
+          include: {
+            reviewer: {
+              select: { id: true, firstName: true, lastName: true, email: true },
+            },
+          },
+          orderBy: { decidedAt: 'desc' },
         },
         items: {
           include: {
@@ -307,6 +330,137 @@ export class PayrollService {
     });
 
     return this.getRun(actor, updated.id);
+  }
+
+  async approveRun(
+    actor: AuthUser,
+    runId: string,
+    dto: ApprovePayrollRunDto,
+    meta: RequestMetadata,
+  ) {
+    const orgId = this.requireOrganisationId(actor);
+    const run = await this.prisma.payrollRun.findFirst({
+      where: { id: runId, organisationId: orgId },
+    });
+    if (!run) {
+      throw new NotFoundException('Payroll run not found in this organisation');
+    }
+
+    if (run.status !== PayrollRunStatus.SUBMITTED) {
+      throw new BadRequestException(
+        `Only submitted payroll runs can be approved. Current status: ${run.status}.`,
+      );
+    }
+
+    if (run.preparedById === actor.id) {
+      throw new ForbiddenException(
+        'Separation of duties violation: the person who prepared this payroll cannot approve it.',
+      );
+    }
+
+    const comment = dto.comment?.trim() || null;
+
+    await this.prisma.$transaction([
+      this.prisma.payrollRun.update({
+        where: { id: run.id },
+        data: {
+          status: PayrollRunStatus.APPROVED,
+          approvedById: actor.id,
+          approvedAt: new Date(),
+          rejectionReason: null,
+          rejectedAt: null,
+        },
+      }),
+      this.prisma.payrollApproval.create({
+        data: {
+          payrollRunId: run.id,
+          reviewerId: actor.id,
+          decision: ApprovalDecision.APPROVED,
+          comment,
+        },
+      }),
+    ]);
+
+    await this.auditService.record({
+      organisationId: orgId,
+      userId: actor.id,
+      action: 'PAYROLL_APPROVED',
+      resourceType: 'PayrollRun',
+      resourceId: run.id,
+      previousValues: { status: run.status },
+      newValues: {
+        status: PayrollRunStatus.APPROVED,
+        comment,
+        totalNet: Number(run.totalNet),
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return this.getRun(actor, run.id);
+  }
+
+  async rejectRun(actor: AuthUser, runId: string, dto: RejectPayrollRunDto, meta: RequestMetadata) {
+    const orgId = this.requireOrganisationId(actor);
+    const run = await this.prisma.payrollRun.findFirst({
+      where: { id: runId, organisationId: orgId },
+    });
+    if (!run) {
+      throw new NotFoundException('Payroll run not found in this organisation');
+    }
+
+    if (run.status !== PayrollRunStatus.SUBMITTED) {
+      throw new BadRequestException(
+        `Only submitted payroll runs can be rejected. Current status: ${run.status}.`,
+      );
+    }
+
+    if (run.preparedById === actor.id) {
+      throw new ForbiddenException(
+        'Separation of duties violation: the person who prepared this payroll cannot reject their own submission.',
+      );
+    }
+
+    const reason = dto.reason.trim();
+    if (!reason) {
+      throw new BadRequestException('A rejection reason is required.');
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.payrollRun.update({
+        where: { id: run.id },
+        data: {
+          status: PayrollRunStatus.REJECTED,
+          rejectedAt: new Date(),
+          rejectionReason: reason,
+        },
+      }),
+      this.prisma.payrollApproval.create({
+        data: {
+          payrollRunId: run.id,
+          reviewerId: actor.id,
+          decision: ApprovalDecision.REJECTED,
+          comment: reason,
+        },
+      }),
+    ]);
+
+    await this.auditService.record({
+      organisationId: orgId,
+      userId: actor.id,
+      action: 'PAYROLL_REJECTED',
+      resourceType: 'PayrollRun',
+      resourceId: run.id,
+      previousValues: { status: run.status },
+      newValues: {
+        status: PayrollRunStatus.REJECTED,
+        reason,
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return this.getRun(actor, run.id);
   }
 
   async cancelRun(actor: AuthUser, runId: string, dto: CancelPayrollRunDto, meta: RequestMetadata) {

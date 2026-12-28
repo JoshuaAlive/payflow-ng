@@ -4,6 +4,7 @@ import {
   Briefcase,
   Building2,
   Calculator,
+  CheckSquare,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -79,6 +80,12 @@ const NAV_ITEMS: NavItem[] = [
       'PAYROLL_OFFICER',
       'MANAGER_APPROVER',
     ],
+  },
+  {
+    label: 'Approvals',
+    href: '/approvals',
+    icon: CheckSquare,
+    allowedRoles: ['ORGANISATION_OWNER', 'COMPANY_ADMIN', 'MANAGER_APPROVER'],
   },
   {
     label: 'Team & Invites',

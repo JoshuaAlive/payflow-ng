@@ -95,6 +95,11 @@ enum PayrollRunStatus {
   CANCELLED
 }
 
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+}
+
 /// Initial foundation table to verify database connectivity and migrations.
 model SystemSetting {
   id          String   @id @default(uuid()) @db.Uuid
@@ -162,6 +167,8 @@ model User {
   auditLogs           AuditLog[]
   employee            Employee?
   preparedPayrollRuns PayrollRun[]        @relation("PreparedPayrollRuns")
+  approvedPayrollRuns PayrollRun[]        @relation("ApprovedPayrollRuns")
+  payrollApprovals    PayrollApproval[]
 
   @@index([organisationId])
   @@index([email])
@@ -446,6 +453,10 @@ model PayrollRun {
   notes                 String?
   calculatedAt          DateTime         @default(now()) @map("calculated_at")
   submittedAt           DateTime?        @map("submitted_at")
+  approvedById          String?          @map("approved_by_id") @db.Uuid
+  approvedAt            DateTime?        @map("approved_at")
+  rejectedAt            DateTime?        @map("rejected_at")
+  rejectionReason       String?          @map("rejection_reason")
   cancelledAt           DateTime?        @map("cancelled_at")
   cancellationReason    String?          @map("cancellation_reason")
   createdAt             DateTime         @default(now()) @map("created_at")
@@ -455,7 +466,9 @@ model PayrollRun {
   payrollPeriod PayrollPeriod        @relation(fields: [payrollPeriodId], references: [id], onDelete: Restrict)
   statutoryRule StatutoryRuleVersion @relation(fields: [statutoryRuleId], references: [id], onDelete: Restrict)
   preparedBy    User                 @relation("PreparedPayrollRuns", fields: [preparedById], references: [id], onDelete: Restrict)
+  approvedBy    User?                @relation("ApprovedPayrollRuns", fields: [approvedById], references: [id], onDelete: Restrict)
   items         PayrollItem[]
+  approvals     PayrollApproval[]
 
   @@unique([organisationId, payrollPeriodId])
   @@index([organisationId, status])
@@ -491,4 +504,20 @@ model PayrollItem {
   @@unique([payrollRunId, employeeId])
   @@index([employeeId])
   @@map("payroll_items")
+}
+
+/// Append-only history of payroll approval and rejection decisions.
+model PayrollApproval {
+  id           String           @id @default(uuid()) @db.Uuid
+  payrollRunId String           @map("payroll_run_id") @db.Uuid
+  reviewerId   String           @map("reviewer_id") @db.Uuid
+  decision     ApprovalDecision
+  comment      String?
+  decidedAt    DateTime         @default(now()) @map("decided_at")
+
+  payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  reviewer   User       @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([payrollRunId, decidedAt])
+  @@map("payroll_approvals")
 }

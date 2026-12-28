@@ -69,6 +69,9 @@ export interface PayrollRun {
   calculationIssues: CalculationIssue[] | null;
   calculatedAt: string;
   submittedAt?: string | null;
+  approvedAt?: string | null;
+  rejectedAt?: string | null;
+  rejectionReason?: string | null;
   cancelledAt?: string | null;
   cancellationReason?: string | null;
   payrollPeriod: {
@@ -89,6 +92,24 @@ export interface PayrollRun {
     lastName: string;
     email: string;
   };
+  approvedBy?: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+  } | null;
+  approvals?: Array<{
+    id: string;
+    decision: 'APPROVED' | 'REJECTED';
+    comment: string | null;
+    decidedAt: string;
+    reviewer: {
+      id: string;
+      firstName: string;
+      lastName: string;
+      email: string;
+    };
+  }>;
   items?: PayrollItem[];
 }
 
