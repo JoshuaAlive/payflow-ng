@@ -213,10 +213,38 @@ export default function DashboardPage() {
                   </Link>
                 </div>
               ) : (
-                <p className="text-sm text-muted">
-                  Employee records, payslips, and self-service features will appear here as they are
-                  released in upcoming iterations.
-                </p>
+                <div className="space-y-2">
+                  <Link
+                    href="/my-payslips"
+                    className="flex items-center justify-between rounded-lg border border-border-subtle px-3.5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-primary-tint"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+                      My payslips & salary
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    href="/attendance"
+                    className="flex items-center justify-between rounded-lg border border-border-subtle px-3.5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-primary-tint"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <UserCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+                      Attendance & leave
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    href="/notifications"
+                    className="flex items-center justify-between rounded-lg border border-border-subtle px-3.5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-primary-tint"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Mail className="h-4 w-4 text-primary" aria-hidden="true" />
+                      Notifications
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                  </Link>
+                </div>
               )}
             </Card>
           </div>

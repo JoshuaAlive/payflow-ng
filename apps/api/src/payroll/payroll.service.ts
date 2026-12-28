@@ -4,9 +4,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ApprovalDecision, EmploymentStatus, PayrollRunStatus, Prisma } from '@prisma/client';
+import {
+  ApprovalDecision,
+  EmploymentStatus,
+  NotificationType,
+  PayrollRunStatus,
+  Prisma,
+  Role,
+} from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, RequestMetadata } from '../auth/types/auth-user.type';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AdjustPayrollItemDto,
@@ -35,6 +43,7 @@ export class PayrollService {
     private readonly prisma: PrismaService,
     private readonly calculator: PayrollCalculatorService,
     private readonly auditService: AuditService,
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   async listRuns(actor: AuthUser, status?: PayrollRunStatus) {
@@ -329,6 +338,28 @@ export class PayrollService {
       userAgent: meta.userAgent,
     });
 
+    if (this.notificationsService) {
+      const approvers = await this.prisma.user.findMany({
+        where: {
+          organisationId: orgId,
+          id: { not: actor.id },
+          role: { in: [Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN, Role.MANAGER_APPROVER] },
+        },
+        select: { id: true },
+      });
+      await Promise.all(
+        approvers.map((approver) =>
+          this.notificationsService!.create({
+            organisationId: orgId,
+            userId: approver.id,
+            type: NotificationType.PAYROLL,
+            title: 'Payroll submitted for approval',
+            message: `${actor.firstName} ${actor.lastName} submitted payroll for review (${run.employeeCount} employees).`,
+          }),
+        ),
+      );
+    }
+
     return this.getRun(actor, updated.id);
   }
 
@@ -397,6 +428,16 @@ export class PayrollService {
       userAgent: meta.userAgent,
     });
 
+    if (this.notificationsService) {
+      await this.notificationsService.create({
+        organisationId: orgId,
+        userId: run.preparedById,
+        type: NotificationType.PAYROLL,
+        title: 'Payroll approved',
+        message: `${actor.firstName} ${actor.lastName} approved the payroll run you prepared. It is now ready for payment.`,
+      });
+    }
+
     return this.getRun(actor, run.id);
   }
 
@@ -459,6 +500,16 @@ export class PayrollService {
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
     });
+
+    if (this.notificationsService) {
+      await this.notificationsService.create({
+        organisationId: orgId,
+        userId: run.preparedById,
+        type: NotificationType.PAYROLL,
+        title: 'Payroll rejected',
+        message: `${actor.firstName} ${actor.lastName} rejected the payroll run: ${reason}`,
+      });
+    }
 
     return this.getRun(actor, run.id);
   }

@@ -16,6 +16,9 @@ export interface Organisation {
   timezone: string;
   payrollFrequency: PayrollFrequency;
   defaultPayDay: number;
+  paymentProvider?: 'SANDBOX' | 'PAYSTACK' | 'FLUTTERWAVE' | 'MONNIFY';
+  paystackConfigured?: boolean;
+  paystackKeyMasked?: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

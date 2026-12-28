@@ -7,6 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  NotificationType,
   PaymentBatchStatus,
   PaymentProvider,
   PaymentStatus,
@@ -16,8 +17,10 @@ import { randomBytes } from 'crypto';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, RequestMetadata } from '../auth/types/auth-user.type';
 import { EncryptionService } from '../common/crypto/encryption.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { InitiatePaymentDto, PaymentWebhookDto } from './dto/payments.dto';
+import { PaystackPaymentProvider } from './providers/paystack-payment.provider';
 import { SandboxPaymentProvider } from './providers/sandbox-payment.provider';
 
 @Injectable()
@@ -27,7 +30,56 @@ export class PaymentsService {
     private readonly auditService: AuditService,
     private readonly encryptionService: EncryptionService,
     private readonly sandboxProvider: SandboxPaymentProvider,
+    private readonly notificationsService?: NotificationsService,
+    private readonly paystackProvider?: PaystackPaymentProvider,
   ) {}
+
+  private async getOrganisationPaystackKey(organisationId: string): Promise<string | null> {
+    const org = await this.prisma.organisation.findUnique({
+      where: { id: organisationId },
+      select: { paystackSecretKeyEncrypted: true },
+    });
+    if (!org?.paystackSecretKeyEncrypted) {
+      return null;
+    }
+    return this.encryptionService.decrypt(org.paystackSecretKeyEncrypted);
+  }
+
+  async listBanks(actor: AuthUser) {
+    const orgKey = actor.organisationId
+      ? await this.getOrganisationPaystackKey(actor.organisationId)
+      : null;
+    if (!this.paystackProvider?.isConfigured(orgKey)) {
+      throw new BadRequestException(
+        'Paystack is not configured for this organisation. Add your Paystack secret key in Organisation Settings.',
+      );
+    }
+    return this.paystackProvider.listBanks(orgKey);
+  }
+
+  async resolveBankAccount(actor: AuthUser, accountNumber: string, bankCode: string) {
+    const orgKey = actor.organisationId
+      ? await this.getOrganisationPaystackKey(actor.organisationId)
+      : null;
+    if (!this.paystackProvider?.isConfigured(orgKey)) {
+      throw new BadRequestException(
+        'Paystack is not configured for this organisation. Add your Paystack secret key in Organisation Settings.',
+      );
+    }
+    return this.paystackProvider.resolveAccount(accountNumber, bankCode, orgKey);
+  }
+
+  private getProviderAdapter(provider: PaymentProvider, orgPaystackKey?: string | null) {
+    if (provider === PaymentProvider.PAYSTACK) {
+      if (!this.paystackProvider?.isConfigured(orgPaystackKey)) {
+        throw new BadRequestException(
+          'Paystack secret key is not configured for this organisation. Connect it in Organisation Settings.',
+        );
+      }
+      return this.paystackProvider;
+    }
+    return this.sandboxProvider;
+  }
 
   async listBatches(actor: AuthUser) {
     const orgId = this.requireOrganisationId(actor);
@@ -114,11 +166,15 @@ export class PaymentsService {
     const orgId = this.requireOrganisationId(actor);
     const provider = dto.provider ?? PaymentProvider.SANDBOX;
 
-    if (provider !== PaymentProvider.SANDBOX) {
+    if (provider !== PaymentProvider.SANDBOX && provider !== PaymentProvider.PAYSTACK) {
       throw new BadRequestException(
-        'Only SANDBOX provider is enabled in this environment. Confirm provider approval before enabling live payouts.',
+        `Provider ${provider} is not yet implemented. Use PAYSTACK or SANDBOX.`,
       );
     }
+
+    const orgPaystackKey =
+      provider === PaymentProvider.PAYSTACK ? await this.getOrganisationPaystackKey(orgId) : null;
+    const adapter = this.getProviderAdapter(provider, orgPaystackKey);
 
     const run = await this.prisma.payrollRun.findFirst({
       where: { id: dto.payrollRunId, organisationId: orgId },
@@ -214,7 +270,7 @@ export class PaymentsService {
     // Dispatch individual transfers via provider adapter
     const transactions = await this.prisma.paymentTransaction.findMany({
       where: { paymentBatchId: batch.id },
-      include: { bankAccount: true },
+      include: { bankAccount: true, employee: { select: { userId: true } } },
     });
 
     for (const txRecord of transactions) {
@@ -222,16 +278,31 @@ export class PaymentsService {
         txRecord.bankAccount.accountNumberEncrypted,
       );
 
-      const result = await this.sandboxProvider.initiateTransfer({
-        paymentReference: txRecord.paymentReference,
-        idempotencyKey: txRecord.idempotencyKey,
-        amount: Number(txRecord.amount),
-        currency: run.organisation.currency,
-        bankCode: txRecord.bankAccount.bankCode,
-        accountNumber: decryptedAccountNumber,
-        accountName: txRecord.bankAccount.accountName,
-        narration: `PayFlow Salary - ${run.payrollPeriod.name}`,
-      });
+      const result =
+        adapter instanceof PaystackPaymentProvider
+          ? await adapter.initiateTransfer(
+              {
+                paymentReference: txRecord.paymentReference,
+                idempotencyKey: txRecord.idempotencyKey,
+                amount: Number(txRecord.amount),
+                currency: run.organisation.currency,
+                bankCode: txRecord.bankAccount.bankCode,
+                accountNumber: decryptedAccountNumber,
+                accountName: txRecord.bankAccount.accountName,
+                narration: `PayFlow Salary - ${run.payrollPeriod.name}`,
+              },
+              orgPaystackKey,
+            )
+          : await adapter.initiateTransfer({
+              paymentReference: txRecord.paymentReference,
+              idempotencyKey: txRecord.idempotencyKey,
+              amount: Number(txRecord.amount),
+              currency: run.organisation.currency,
+              bankCode: txRecord.bankAccount.bankCode,
+              accountNumber: decryptedAccountNumber,
+              accountName: txRecord.bankAccount.accountName,
+              narration: `PayFlow Salary - ${run.payrollPeriod.name}`,
+            });
 
       await this.prisma.paymentTransaction.update({
         where: { id: txRecord.id },
@@ -242,6 +313,22 @@ export class PaymentsService {
           paidAt: result.status === PaymentStatus.SUCCESSFUL ? new Date() : null,
         },
       });
+
+      if (this.notificationsService && txRecord.employee.userId) {
+        await this.notificationsService.create({
+          organisationId: orgId,
+          userId: txRecord.employee.userId,
+          type: NotificationType.PAYMENT,
+          title:
+            result.status === PaymentStatus.SUCCESSFUL
+              ? `Salary payment sent (${run.payrollPeriod.name})`
+              : `Salary payment update (${run.payrollPeriod.name})`,
+          message:
+            result.status === PaymentStatus.SUCCESSFUL
+              ? `Your salary transfer for ${run.payrollPeriod.name} (ref: ${txRecord.paymentReference}) succeeded.`
+              : `Your salary transfer for ${run.payrollPeriod.name} has status: ${result.status}.`,
+        });
+      }
     }
 
     await this.syncBatchAndRunStatus(batch.id, run.id);
@@ -303,16 +390,41 @@ export class PaymentsService {
     );
 
     const retryIdempotencyKey = `${txRecord.idempotencyKey}:retry:${txRecord.retryCount + 1}`;
-    const result = await this.sandboxProvider.initiateTransfer({
-      paymentReference: txRecord.paymentReference,
-      idempotencyKey: retryIdempotencyKey,
-      amount: Number(txRecord.amount),
-      currency: txRecord.organisation.currency,
-      bankCode: txRecord.bankAccount.bankCode,
-      accountNumber: decryptedAccountNumber,
-      accountName: txRecord.bankAccount.accountName,
-      narration: `PayFlow Salary Retry - ${txRecord.payrollRun.payrollPeriod.name}`,
+    const batch = await this.prisma.paymentBatch.findUnique({
+      where: { id: txRecord.paymentBatchId },
+      select: { provider: true },
     });
+    const batchProvider = batch?.provider ?? PaymentProvider.SANDBOX;
+    const orgPaystackKey =
+      batchProvider === PaymentProvider.PAYSTACK
+        ? await this.getOrganisationPaystackKey(orgId)
+        : null;
+    const adapter = this.getProviderAdapter(batchProvider, orgPaystackKey);
+    const result =
+      adapter instanceof PaystackPaymentProvider
+        ? await adapter.initiateTransfer(
+            {
+              paymentReference: txRecord.paymentReference,
+              idempotencyKey: retryIdempotencyKey,
+              amount: Number(txRecord.amount),
+              currency: txRecord.organisation.currency,
+              bankCode: txRecord.bankAccount.bankCode,
+              accountNumber: decryptedAccountNumber,
+              accountName: txRecord.bankAccount.accountName,
+              narration: `PayFlow Salary Retry - ${txRecord.payrollRun.payrollPeriod.name}`,
+            },
+            orgPaystackKey,
+          )
+        : await adapter.initiateTransfer({
+            paymentReference: txRecord.paymentReference,
+            idempotencyKey: retryIdempotencyKey,
+            amount: Number(txRecord.amount),
+            currency: txRecord.organisation.currency,
+            bankCode: txRecord.bankAccount.bankCode,
+            accountNumber: decryptedAccountNumber,
+            accountName: txRecord.bankAccount.accountName,
+            narration: `PayFlow Salary Retry - ${txRecord.payrollRun.payrollPeriod.name}`,
+          });
 
     await this.prisma.paymentTransaction.update({
       where: { id: txRecord.id },
@@ -392,6 +504,73 @@ export class PaymentsService {
     });
 
     return { received: true, status: dto.status };
+  }
+
+  async handlePaystackWebhook(
+    rawPayload: string,
+    signature: string | undefined,
+    payload: {
+      event?: string;
+      data?: { reference?: string; transfer_code?: string; reason?: string };
+    },
+    meta: RequestMetadata,
+    organisationId?: string,
+  ) {
+    const orgKey = organisationId ? await this.getOrganisationPaystackKey(organisationId) : null;
+    if (!this.paystackProvider?.isConfigured(orgKey)) {
+      throw new UnauthorizedException('Paystack webhook secret is not configured');
+    }
+
+    const valid = this.paystackProvider.verifyWebhookSignature(rawPayload, signature, orgKey);
+    if (!valid) {
+      throw new UnauthorizedException('Invalid Paystack webhook signature');
+    }
+
+    const mappedStatus = payload.event
+      ? this.paystackProvider.mapWebhookEvent(payload.event)
+      : null;
+    if (!mappedStatus || !payload.data?.reference) {
+      return { received: true, ignored: true };
+    }
+
+    const txRecord = await this.prisma.paymentTransaction.findUnique({
+      where: { paymentReference: payload.data.reference },
+    });
+    if (!txRecord) {
+      throw new NotFoundException('Payment transaction not found for Paystack reference');
+    }
+
+    if (txRecord.status === PaymentStatus.SUCCESSFUL && mappedStatus === PaymentStatus.SUCCESSFUL) {
+      return { received: true, duplicate: true };
+    }
+
+    await this.prisma.paymentTransaction.update({
+      where: { id: txRecord.id },
+      data: {
+        status: mappedStatus,
+        providerReference: payload.data.transfer_code ?? txRecord.providerReference,
+        failureReason: payload.data.reason ?? txRecord.failureReason,
+        paidAt:
+          mappedStatus === PaymentStatus.SUCCESSFUL
+            ? (txRecord.paidAt ?? new Date())
+            : txRecord.paidAt,
+      },
+    });
+
+    await this.syncBatchAndRunStatus(txRecord.paymentBatchId, txRecord.payrollRunId);
+
+    await this.auditService.record({
+      organisationId: txRecord.organisationId,
+      action: 'PAYMENT_PAYSTACK_WEBHOOK_PROCESSED',
+      resourceType: 'PaymentTransaction',
+      resourceId: txRecord.id,
+      previousValues: { status: txRecord.status },
+      newValues: { status: mappedStatus, event: payload.event },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return { received: true, status: mappedStatus };
   }
 
   async reconcileBatch(actor: AuthUser, batchId: string) {

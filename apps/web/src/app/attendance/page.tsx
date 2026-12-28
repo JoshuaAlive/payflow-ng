@@ -79,6 +79,15 @@ export default function AttendancePage() {
     setLeaveEmployeeId((prev) => prev || emps[0]?.id || '');
   }, []);
 
+  const loadMyData = useCallback(async () => {
+    const [att, lv] = await Promise.all([
+      apiRequest<AttendanceRow[]>('/attendance/my'),
+      apiRequest<LeaveRow[]>('/attendance/leave/my'),
+    ]);
+    setRecords(att);
+    setLeaves(lv);
+  }, []);
+
   useEffect(() => {
     let active = true;
 
@@ -88,7 +97,9 @@ export default function AttendancePage() {
         if (!active) return;
         setUser(me.user);
 
-        if (me.user.role !== 'EMPLOYEE') {
+        if (me.user.role === 'EMPLOYEE') {
+          await loadMyData();
+        } else {
           await loadStaffData();
         }
       } catch (err) {
@@ -106,7 +117,7 @@ export default function AttendancePage() {
     return () => {
       active = false;
     };
-  }, [router, loadStaffData]);
+  }, [router, loadStaffData, loadMyData]);
 
   async function handleSaveAttendance(e: FormEvent) {
     e.preventDefault();
@@ -152,7 +163,9 @@ export default function AttendancePage() {
           reason: leaveReason,
         },
       });
-      if (user?.role !== 'EMPLOYEE') {
+      if (user?.role === 'EMPLOYEE') {
+        await loadMyData();
+      } else {
         await loadStaffData();
       }
       setLeaveOpen(false);
@@ -231,8 +244,7 @@ export default function AttendancePage() {
           </Alert>
         )}
 
-        {user.role !== 'EMPLOYEE' && (
-          <>
+        <>
             <Card className="overflow-hidden p-0">
               <div className="border-b border-border-subtle px-6 py-4">
                 <h2 className="text-base font-semibold text-navy">Leave requests</h2>
@@ -353,7 +365,6 @@ export default function AttendancePage() {
               )}
             </Card>
           </>
-        )}
 
         <Dialog
           open={attOpen}

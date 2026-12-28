@@ -4,14 +4,15 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InvitationStatus, UserStatus } from '@prisma/client';
+import { InvitationStatus, PaymentProvider, UserStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser, RequestMetadata } from '../auth/types/auth-user.type';
+import { EncryptionService } from '../common/crypto/encryption.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { UpdateOrganisationDto } from './dto/update-organisation.dto';
+import { UpdateOrganisationDto, UpdatePaymentSettingsDto } from './dto/update-organisation.dto';
 
 export const LOGO_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'logos');
 export const MAX_LOGO_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
@@ -27,6 +28,7 @@ export class OrganisationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly encryptionService?: EncryptionService,
   ) {}
 
   async getCurrentOrganisation(actor: AuthUser) {
@@ -47,6 +49,8 @@ export class OrganisationsService {
         timezone: true,
         payrollFrequency: true,
         defaultPayDay: true,
+        paymentProvider: true,
+        paystackKeyLast4: true,
         isActive: true,
         createdAt: true,
         updatedAt: true,
@@ -57,7 +61,13 @@ export class OrganisationsService {
       throw new NotFoundException('Organisation not found');
     }
 
-    return organisation;
+    return {
+      ...organisation,
+      paystackConfigured: Boolean(organisation.paystackKeyLast4),
+      paystackKeyMasked: organisation.paystackKeyLast4
+        ? `sk_••••••${organisation.paystackKeyLast4}`
+        : null,
+    };
   }
 
   async getDashboardSummary(actor: AuthUser) {
@@ -201,6 +211,90 @@ export class OrganisationsService {
     });
 
     return updated;
+  }
+
+  async updatePaymentSettings(
+    actor: AuthUser,
+    dto: UpdatePaymentSettingsDto,
+    meta: RequestMetadata,
+  ) {
+    const orgId = this.requireOrganisationId(actor);
+    if (!this.encryptionService) {
+      throw new BadRequestException('Encryption service is unavailable');
+    }
+
+    if (
+      dto.paymentProvider &&
+      dto.paymentProvider !== PaymentProvider.SANDBOX &&
+      dto.paymentProvider !== PaymentProvider.PAYSTACK
+    ) {
+      throw new BadRequestException(
+        `Provider ${dto.paymentProvider} is not yet supported. Choose PAYSTACK or SANDBOX.`,
+      );
+    }
+
+    const updateData: {
+      paymentProvider?: PaymentProvider;
+      paystackSecretKeyEncrypted?: string;
+      paystackKeyLast4?: string;
+    } = {};
+
+    if (dto.paymentProvider !== undefined) {
+      updateData.paymentProvider = dto.paymentProvider;
+    }
+
+    if (dto.paystackSecretKey) {
+      const trimmed = dto.paystackSecretKey.trim();
+      updateData.paystackSecretKeyEncrypted = this.encryptionService.encrypt(trimmed);
+      updateData.paystackKeyLast4 = trimmed.slice(-4);
+    }
+
+    await this.prisma.organisation.update({
+      where: { id: orgId },
+      data: updateData,
+    });
+
+    await this.auditService.record({
+      organisationId: orgId,
+      userId: actor.id,
+      action: 'ORGANISATION_PAYMENT_SETTINGS_UPDATED',
+      resourceType: 'Organisation',
+      resourceId: orgId,
+      newValues: {
+        paymentProvider: dto.paymentProvider,
+        paystackKeyUpdated: Boolean(dto.paystackSecretKey),
+        paystackKeyLast4: updateData.paystackKeyLast4,
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return this.getCurrentOrganisation(actor);
+  }
+
+  async disconnectPaystack(actor: AuthUser, meta: RequestMetadata) {
+    const orgId = this.requireOrganisationId(actor);
+
+    await this.prisma.organisation.update({
+      where: { id: orgId },
+      data: {
+        paymentProvider: PaymentProvider.SANDBOX,
+        paystackSecretKeyEncrypted: null,
+        paystackKeyLast4: null,
+      },
+    });
+
+    await this.auditService.record({
+      organisationId: orgId,
+      userId: actor.id,
+      action: 'ORGANISATION_PAYSTACK_DISCONNECTED',
+      resourceType: 'Organisation',
+      resourceId: orgId,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    });
+
+    return this.getCurrentOrganisation(actor);
   }
 
   async resolveLogoFile(filename: string): Promise<string> {

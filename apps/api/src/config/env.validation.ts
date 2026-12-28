@@ -46,6 +46,18 @@ class EnvironmentVariables {
   @IsOptional()
   PAYMENT_WEBHOOK_SECRET: string = 'dev-sandbox-webhook-secret-change-in-prod';
 
+  @IsString()
+  @IsOptional()
+  BREVO_API_KEY?: string;
+
+  @IsString()
+  @IsOptional()
+  EMAIL_FROM_NAME: string = 'PayFlow';
+
+  @IsString()
+  @IsOptional()
+  EMAIL_FROM_ADDRESS: string = 'noreply@payflow.app';
+
   @IsInt()
   @Min(60)
   @IsOptional()

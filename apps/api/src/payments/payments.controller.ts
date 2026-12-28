@@ -8,6 +8,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -24,6 +25,28 @@ import { PaymentsService } from './payments.service';
 @Controller('payments')
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
+
+  @Get('banks')
+  @ApiBearerAuth()
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN, Role.HR_OFFICER, Role.PAYROLL_OFFICER)
+  @ApiOperation({
+    summary: 'List Nigerian banks from Paystack (uses organisation key if configured)',
+  })
+  listBanks(@CurrentUser() user: AuthUser) {
+    return this.paymentsService.listBanks(user);
+  }
+
+  @Get('resolve-account')
+  @ApiBearerAuth()
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN, Role.HR_OFFICER, Role.PAYROLL_OFFICER)
+  @ApiOperation({ summary: 'Verify bank account name using Paystack NUBAN resolution' })
+  resolveAccount(
+    @CurrentUser() user: AuthUser,
+    @Query('accountNumber') accountNumber: string,
+    @Query('bankCode') bankCode: string,
+  ) {
+    return this.paymentsService.resolveBankAccount(user, accountNumber, bankCode);
+  }
 
   @Get('batches')
   @ApiBearerAuth()
@@ -74,6 +97,33 @@ export class PaymentsController {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
+  }
+
+  @Public()
+  @Post('webhooks/paystack/:organisationId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Receive per-organisation HMAC-SHA512 verified Paystack webhook' })
+  handleTenantPaystackWebhook(
+    @Param('organisationId', new ParseUUIDPipe()) organisationId: string,
+    @Headers('x-paystack-signature') signature: string | undefined,
+    @Body()
+    payload: {
+      event?: string;
+      data?: { reference?: string; transfer_code?: string; reason?: string };
+    },
+    @Req() req: Request,
+  ) {
+    const rawPayload = JSON.stringify(payload);
+    return this.paymentsService.handlePaystackWebhook(
+      rawPayload,
+      signature,
+      payload,
+      {
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      },
+      organisationId,
+    );
   }
 
   @Public()

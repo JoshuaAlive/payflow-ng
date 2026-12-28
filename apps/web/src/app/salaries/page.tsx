@@ -33,19 +33,6 @@ interface DraftComponent {
   isPensionable: boolean;
 }
 
-const DEFAULT_NIGERIA_PAYE_BANDS = JSON.stringify(
-  [
-    { upTo: 300000, rate: 7 },
-    { upTo: 300000, rate: 11 },
-    { upTo: 500000, rate: 15 },
-    { upTo: 500000, rate: 19 },
-    { upTo: 1600000, rate: 21 },
-    { upTo: null, rate: 24 },
-  ],
-  null,
-  2,
-);
-
 export default function SalariesPage() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -72,15 +59,15 @@ export default function SalariesPage() {
   const [periodEnd, setPeriodEnd] = useState('');
   const [periodPayDate, setPeriodPayDate] = useState('');
 
-  // Rule form state
-  const [ruleName, setRuleName] = useState('Nigeria Statutory Rules 2026');
+  // Rule form state (populated from the latest saved DB rule when available)
+  const [ruleName, setRuleName] = useState('');
   const [ruleEffectiveFrom, setRuleEffectiveFrom] = useState(
     new Date().toISOString().slice(0, 10),
   );
-  const [employeePensionRate, setEmployeePensionRate] = useState('8');
-  const [employerPensionRate, setEmployerPensionRate] = useState('10');
+  const [employeePensionRate, setEmployeePensionRate] = useState('');
+  const [employerPensionRate, setEmployerPensionRate] = useState('');
   const [roundingMode, setRoundingMode] = useState<RoundingMode>('HALF_UP');
-  const [payeBandsJson, setPayeBandsJson] = useState(DEFAULT_NIGERIA_PAYE_BANDS);
+  const [payeBandsJson, setPayeBandsJson] = useState('');
 
   // Salary form state
   const [basicSalary, setBasicSalary] = useState('');
@@ -117,6 +104,15 @@ export default function SalariesPage() {
     setRules(ruleList);
     setEmployees(empList);
     setSelectedEmployeeId((prev) => prev || empList[0]?.id || '');
+
+    const activeRule = ruleList.find((r) => r.isActive) ?? ruleList[0];
+    if (activeRule) {
+      setRuleName((prev) => prev || activeRule.name);
+      setEmployeePensionRate((prev) => prev || String(activeRule.employeePensionRate));
+      setEmployerPensionRate((prev) => prev || String(activeRule.employerPensionRate));
+      setRoundingMode(activeRule.roundingMode);
+      setPayeBandsJson((prev) => prev || JSON.stringify(activeRule.payeBands, null, 2));
+    }
   }, []);
 
   const loadSalaryHistory = useCallback(async (employeeId: string) => {

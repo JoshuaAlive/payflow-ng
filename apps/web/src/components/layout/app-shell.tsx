@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { apiRequest } from '@/lib/api';
@@ -177,6 +177,19 @@ export function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ unreadCount: number }>('/notifications/unread-count')
+      .then((res) => {
+        if (active) setUnreadCount(res.unreadCount);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   const visibleItems = NAV_ITEMS.filter(
     (item) => !item.allowedRoles || item.allowedRoles.includes(user.role),
@@ -244,7 +257,12 @@ export function AppShell({
                 )}
               >
                 <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                {!collapsed && <span className="truncate">{item.label}</span>}
+                {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+                {!collapsed && item.href === '/notifications' && unreadCount > 0 && (
+                  <span className="rounded-full bg-danger px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -307,7 +325,12 @@ export function AppShell({
                     )}
                   >
                     <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                    <span>{item.label}</span>
+                    <span className="flex-1">{item.label}</span>
+                    {item.href === '/notifications' && unreadCount > 0 && (
+                      <span className="rounded-full bg-danger px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white">
+                        {unreadCount > 99 ? '99+' : unreadCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}

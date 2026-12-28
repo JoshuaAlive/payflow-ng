@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
   Post,
+  Put,
   Req,
   Res,
   UploadedFile,
@@ -18,7 +20,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { AuthUser } from '../auth/types/auth-user.type';
-import { UpdateOrganisationDto } from './dto/update-organisation.dto';
+import { UpdateOrganisationDto, UpdatePaymentSettingsDto } from './dto/update-organisation.dto';
 import { MAX_LOGO_SIZE_BYTES, OrganisationsService } from './organisations.service';
 
 @ApiTags('Organisations')
@@ -64,6 +66,32 @@ export class OrganisationsController {
     @Req() req: Request,
   ) {
     return this.organisationsService.uploadLogo(user, file, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Put('current/payment-settings')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN)
+  @ApiOperation({
+    summary: 'Configure per-organisation payment provider and encrypted Paystack key',
+  })
+  updatePaymentSettings(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: UpdatePaymentSettingsDto,
+    @Req() req: Request,
+  ) {
+    return this.organisationsService.updatePaymentSettings(user, dto, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Delete('current/payment-settings/paystack-key')
+  @Roles(Role.ORGANISATION_OWNER, Role.COMPANY_ADMIN)
+  @ApiOperation({ summary: 'Disconnect this organisation Paystack secret key' })
+  disconnectPaystack(@CurrentUser() user: AuthUser, @Req() req: Request) {
+    return this.organisationsService.disconnectPaystack(user, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });

@@ -28,6 +28,12 @@ import {
 export class AttendanceController {
   constructor(private readonly attendanceService: AttendanceService) {}
 
+  @Get('my')
+  @ApiOperation({ summary: 'List attendance records for the signed-in employee' })
+  listMyAttendance(@CurrentUser() user: AuthUser) {
+    return this.attendanceService.listMyAttendance(user);
+  }
+
   @Get()
   @Roles(
     Role.ORGANISATION_OWNER,
@@ -53,6 +59,12 @@ export class AttendanceController {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
+  }
+
+  @Get('leave/my')
+  @ApiOperation({ summary: 'List leave requests for the signed-in employee' })
+  listMyLeave(@CurrentUser() user: AuthUser) {
+    return this.attendanceService.listMyLeaveRequests(user);
   }
 
   @Get('leave')

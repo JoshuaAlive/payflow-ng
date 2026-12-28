@@ -1,19 +1,20 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Building2, Upload } from 'lucide-react';
+import { Building2, CreditCard, Upload } from 'lucide-react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { ChangeEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
-import { ApiError, apiRequest, resolveApiAssetUrl } from '@/lib/api';
+import { API_BASE_URL, ApiError, apiRequest, resolveApiAssetUrl } from '@/lib/api';
 import { AuthUser } from '@/types/auth';
 import { Organisation } from '@/types/organisation';
 
@@ -41,6 +42,9 @@ export default function OrganisationSettingsPage() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [paymentProvider, setPaymentProvider] = useState<'SANDBOX' | 'PAYSTACK'>('SANDBOX');
+  const [paystackSecretKey, setPaystackSecretKey] = useState('');
+  const [savingPayment, setSavingPayment] = useState(false);
 
   const {
     register,
@@ -68,6 +72,7 @@ export default function OrganisationSettingsPage() {
         const org = await apiRequest<Organisation>('/organisations/current');
         if (!active) return;
         setOrganisation(org);
+        setPaymentProvider(org.paymentProvider === 'PAYSTACK' ? 'PAYSTACK' : 'SANDBOX');
         reset({
           name: org.name,
           email: org.email,
@@ -138,6 +143,48 @@ export default function OrganisationSettingsPage() {
     } finally {
       setUploadingLogo(false);
       event.target.value = '';
+    }
+  }
+
+  async function handleSavePaymentSettings(event: FormEvent) {
+    event.preventDefault();
+    setSaveError(null);
+    setSaveMessage(null);
+    setSavingPayment(true);
+    try {
+      const updated = await apiRequest<Organisation>('/organisations/current/payment-settings', {
+        method: 'PUT',
+        body: {
+          paymentProvider,
+          ...(paystackSecretKey.trim() ? { paystackSecretKey: paystackSecretKey.trim() } : {}),
+        },
+      });
+      setOrganisation(updated);
+      setPaystackSecretKey('');
+      setSaveMessage('Payment provider settings updated securely.');
+    } catch (err) {
+      setSaveError(err instanceof ApiError ? err.message : 'Unable to update payment settings.');
+    } finally {
+      setSavingPayment(false);
+    }
+  }
+
+  async function handleDisconnectPaystack() {
+    setSaveError(null);
+    setSaveMessage(null);
+    setSavingPayment(true);
+    try {
+      const updated = await apiRequest<Organisation>(
+        '/organisations/current/payment-settings/paystack-key',
+        { method: 'DELETE' },
+      );
+      setOrganisation(updated);
+      setPaymentProvider('SANDBOX');
+      setSaveMessage('Paystack key removed. Organisation switched to Sandbox mode.');
+    } catch (err) {
+      setSaveError(err instanceof ApiError ? err.message : 'Unable to disconnect Paystack.');
+    } finally {
+      setSavingPayment(false);
     }
   }
 
@@ -281,6 +328,81 @@ export default function OrganisationSettingsPage() {
               <div className="flex justify-end border-t border-border-subtle pt-4">
                 <Button type="submit" isLoading={isSubmitting}>
                   Save organisation settings
+                </Button>
+              </div>
+            </form>
+          </Card>
+
+          <Card className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CreditCard className="h-5 w-5 text-primary" aria-hidden="true" />
+                <div>
+                  <h2 className="text-base font-semibold text-navy">
+                    Payment provider (Paystack)
+                  </h2>
+                  <p className="text-xs text-muted">
+                    Connect your company&apos;s own Paystack account so salaries debit your balance
+                    directly. Keys are encrypted at rest with AES-256-GCM.
+                  </p>
+                </div>
+              </div>
+              <Badge variant={organisation?.paystackConfigured ? 'success' : 'neutral'}>
+                {organisation?.paystackConfigured
+                  ? `Connected (${organisation.paystackKeyMasked})`
+                  : 'Not connected'}
+              </Badge>
+            </div>
+
+            <form onSubmit={handleSavePaymentSettings} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Select
+                  label="Active payment provider"
+                  value={paymentProvider}
+                  onChange={(e) => setPaymentProvider(e.target.value as 'SANDBOX' | 'PAYSTACK')}
+                >
+                  <option value="SANDBOX">Sandbox (testing only)</option>
+                  <option value="PAYSTACK">Paystack (your organisation account)</option>
+                </Select>
+
+                <Input
+                  label="Paystack secret key"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={
+                    organisation?.paystackConfigured
+                      ? 'Leave blank to keep existing key'
+                      : 'sk_test_... or sk_live_...'
+                  }
+                  value={paystackSecretKey}
+                  onChange={(e) => setPaystackSecretKey(e.target.value)}
+                />
+              </div>
+
+              {organisation && (
+                <div className="rounded-lg border border-border-subtle bg-slate-50 p-3 text-xs text-muted">
+                  <p className="font-medium text-ink">Paystack Webhook URL for this company:</p>
+                  <code className="mt-1 block break-all font-mono text-navy">
+                    {`${API_BASE_URL}/payments/webhooks/paystack/${organisation.id}`}
+                  </code>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-4">
+                {organisation?.paystackConfigured ? (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    isLoading={savingPayment}
+                    onClick={handleDisconnectPaystack}
+                  >
+                    Disconnect Paystack
+                  </Button>
+                ) : (
+                  <span />
+                )}
+                <Button type="submit" isLoading={savingPayment}>
+                  Save payment settings
                 </Button>
               </div>
             </form>

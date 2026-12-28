@@ -1,11 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { PayrollFrequency } from '@prisma/client';
+import { PaymentProvider, PayrollFrequency } from '@prisma/client';
 import {
   IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -75,4 +76,21 @@ export class UpdateOrganisationDto {
   @Min(1)
   @Max(31)
   defaultPayDay?: number;
+}
+
+export class UpdatePaymentSettingsDto {
+  @ApiPropertyOptional({ enum: [PaymentProvider.SANDBOX, PaymentProvider.PAYSTACK] })
+  @IsOptional()
+  @IsEnum(PaymentProvider)
+  paymentProvider?: PaymentProvider;
+
+  @ApiPropertyOptional({
+    description: 'Organisation Paystack secret key (sk_test_... or sk_live_...)',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^sk_(test|live)_[A-Za-z0-9]+$/, {
+    message: 'Paystack secret key must start with sk_test_ or sk_live_',
+  })
+  paystackSecretKey?: string;
 }

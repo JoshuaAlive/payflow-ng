@@ -23,6 +23,29 @@ export class AttendanceService {
     private readonly notificationsService: NotificationsService,
   ) {}
 
+  async listMyAttendance(actor: AuthUser) {
+    const orgId = this.requireOrganisationId(actor);
+    const employee = await this.prisma.employee.findFirst({
+      where: { organisationId: orgId, OR: [{ userId: actor.id }, { email: actor.email }] },
+    });
+    if (!employee) {
+      return [];
+    }
+
+    const records = await this.prisma.attendanceRecord.findMany({
+      where: { organisationId: orgId, employeeId: employee.id },
+      include: {
+        employee: {
+          select: { id: true, employeeNumber: true, firstName: true, lastName: true },
+        },
+      },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      take: 100,
+    });
+
+    return records.map((r) => ({ ...r, overtimeHours: Number(r.overtimeHours) }));
+  }
+
   async listAttendance(actor: AuthUser, employeeId?: string) {
     const orgId = this.requireOrganisationId(actor);
     const records = await this.prisma.attendanceRecord.findMany({
@@ -90,6 +113,29 @@ export class AttendanceService {
     });
 
     return { ...record, overtimeHours: Number(record.overtimeHours) };
+  }
+
+  async listMyLeaveRequests(actor: AuthUser) {
+    const orgId = this.requireOrganisationId(actor);
+    const employee = await this.prisma.employee.findFirst({
+      where: { organisationId: orgId, OR: [{ userId: actor.id }, { email: actor.email }] },
+    });
+    if (!employee) {
+      return [];
+    }
+
+    return this.prisma.leaveRequest.findMany({
+      where: { organisationId: orgId, employeeId: employee.id },
+      include: {
+        employee: {
+          select: { id: true, employeeNumber: true, firstName: true, lastName: true },
+        },
+        reviewedBy: {
+          select: { id: true, firstName: true, lastName: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
   async listLeaveRequests(actor: AuthUser, status?: LeaveStatus) {
