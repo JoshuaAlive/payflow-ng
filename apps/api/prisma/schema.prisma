@@ -124,6 +124,37 @@ enum PaymentStatus {
   REQUIRES_INVESTIGATION
 }
 
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  ON_LEAVE
+}
+
+enum LeaveType {
+  ANNUAL
+  SICK
+  CASUAL
+  MATERNITY
+  PATERNITY
+  UNPAID
+  OTHER
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum NotificationType {
+  INFO
+  PAYROLL
+  PAYMENT
+  LEAVE
+  ACCOUNT
+}
+
 /// Initial foundation table to verify database connectivity and migrations.
 model SystemSetting {
   id          String   @id @default(uuid()) @db.Uuid
@@ -168,6 +199,9 @@ model Organisation {
   payrollRuns           PayrollRun[]
   paymentBatches        PaymentBatch[]
   paymentTransactions   PaymentTransaction[]
+  attendanceRecords     AttendanceRecord[]
+  leaveRequests         LeaveRequest[]
+  notifications         Notification[]
 
   @@map("organisations")
 }
@@ -196,6 +230,8 @@ model User {
   approvedPayrollRuns PayrollRun[]        @relation("ApprovedPayrollRuns")
   payrollApprovals    PayrollApproval[]
   initiatedBatches    PaymentBatch[]      @relation("InitiatedPaymentBatches")
+  reviewedLeaves      LeaveRequest[]      @relation("ReviewedLeaves")
+  notifications       Notification[]
 
   @@index([organisationId])
   @@index([email])
@@ -341,8 +377,10 @@ model Employee {
   position     Position?             @relation(fields: [positionId], references: [id], onDelete: Restrict)
   bankAccounts     EmployeeBankAccount[]
   salaryStructures SalaryStructure[]
-  payrollItems     PayrollItem[]
-  paymentRecords   PaymentTransaction[]
+  payrollItems      PayrollItem[]
+  paymentRecords    PaymentTransaction[]
+  attendanceRecords AttendanceRecord[]
+  leaveRequests     LeaveRequest[]
 
   @@unique([organisationId, employeeNumber])
   @@unique([organisationId, email])
@@ -606,4 +644,67 @@ model PaymentTransaction {
   @@index([organisationId, status])
   @@index([paymentBatchId, status])
   @@map("payment_transactions")
+}
+
+model AttendanceRecord {
+  id             String           @id @default(uuid()) @db.Uuid
+  organisationId String           @map("organisation_id") @db.Uuid
+  employeeId     String           @map("employee_id") @db.Uuid
+  date           DateTime         @db.Date
+  clockIn        String?          @map("clock_in")
+  clockOut       String?          @map("clock_out")
+  overtimeHours  Decimal          @default(0) @map("overtime_hours") @db.Decimal(5, 2)
+  status         AttendanceStatus @default(PRESENT)
+  notes          String?
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([organisationId, date])
+  @@map("attendance_records")
+}
+
+model LeaveRequest {
+  id             String      @id @default(uuid()) @db.Uuid
+  organisationId String      @map("organisation_id") @db.Uuid
+  employeeId     String      @map("employee_id") @db.Uuid
+  leaveType      LeaveType   @map("leave_type")
+  startDate      DateTime    @map("start_date") @db.Date
+  endDate        DateTime    @map("end_date") @db.Date
+  reason         String
+  status         LeaveStatus @default(PENDING)
+  reviewedById   String?     @map("reviewed_by_id") @db.Uuid
+  reviewNote     String?     @map("review_note")
+  reviewedAt     DateTime?   @map("reviewed_at")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  reviewedBy   User?        @relation("ReviewedLeaves", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, status])
+  @@index([employeeId])
+  @@map("leave_requests")
+}
+
+model Notification {
+  id             String           @id @default(uuid()) @db.Uuid
+  organisationId String?          @map("organisation_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  type           NotificationType @default(INFO)
+  title          String
+  message        String
+  isRead         Boolean          @default(false) @map("is_read")
+  readAt         DateTime?        @map("read_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  organisation Organisation? @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
 }

@@ -1,12 +1,16 @@
 'use client';
 
 import {
+  BarChart3,
+  Bell,
   Briefcase,
   Building2,
   Calculator,
+  CalendarClock,
   CheckSquare,
   CreditCard,
   FileText,
+  History,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -104,6 +108,40 @@ const NAV_ITEMS: NavItem[] = [
     label: 'My Payslips',
     href: '/my-payslips',
     icon: FileText,
+  },
+  {
+    label: 'Attendance & Leave',
+    href: '/attendance',
+    icon: CalendarClock,
+    allowedRoles: [
+      'ORGANISATION_OWNER',
+      'COMPANY_ADMIN',
+      'HR_OFFICER',
+      'MANAGER_APPROVER',
+      'EMPLOYEE',
+    ],
+  },
+  {
+    label: 'Reports',
+    href: '/reports',
+    icon: BarChart3,
+    allowedRoles: [
+      'ORGANISATION_OWNER',
+      'COMPANY_ADMIN',
+      'PAYROLL_OFFICER',
+      'MANAGER_APPROVER',
+    ],
+  },
+  {
+    label: 'Notifications',
+    href: '/notifications',
+    icon: Bell,
+  },
+  {
+    label: 'Audit Logs',
+    href: '/audit-logs',
+    icon: History,
+    allowedRoles: ['ORGANISATION_OWNER', 'COMPANY_ADMIN'],
   },
   {
     label: 'Team & Invites',
