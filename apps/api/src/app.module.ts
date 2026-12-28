@@ -12,6 +12,7 @@ import { EmployeesModule } from './employees/employees.module';
 import { HealthModule } from './health/health.module';
 import { MailModule } from './notifications/mail.module';
 import { OrganisationsModule } from './organisations/organisations.module';
+import { PayrollModule } from './payroll/payroll.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SalariesModule } from './salaries/salaries.module';
 import { UsersModule } from './users/users.module';
@@ -34,6 +35,7 @@ import { UsersModule } from './users/users.module';
     DepartmentsModule,
     EmployeesModule,
     SalariesModule,
+    PayrollModule,
   ],
   providers: [
     {

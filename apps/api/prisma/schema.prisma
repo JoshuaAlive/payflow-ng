@@ -82,6 +82,19 @@ enum RoundingMode {
   UP
 }
 
+enum PayrollRunStatus {
+  DRAFT
+  PROCESSING
+  READY_FOR_REVIEW
+  SUBMITTED
+  APPROVED
+  REJECTED
+  PAYMENT_PROCESSING
+  PARTIALLY_PAID
+  PAID
+  CANCELLED
+}
+
 /// Initial foundation table to verify database connectivity and migrations.
 model SystemSetting {
   id          String   @id @default(uuid()) @db.Uuid
@@ -123,6 +136,7 @@ model Organisation {
   salaryStructures      SalaryStructure[]
   payrollPeriods        PayrollPeriod[]
   statutoryRuleVersions StatutoryRuleVersion[]
+  payrollRuns           PayrollRun[]
 
   @@map("organisations")
 }
@@ -144,9 +158,10 @@ model User {
   organisation       Organisation?       @relation(fields: [organisationId], references: [id], onDelete: Restrict)
   sessions           Session[]
   verificationTokens VerificationToken[]
-  sentInvitations    Invitation[]        @relation("InvitedByUser")
-  auditLogs          AuditLog[]
-  employee           Employee?
+  sentInvitations     Invitation[]        @relation("InvitedByUser")
+  auditLogs           AuditLog[]
+  employee            Employee?
+  preparedPayrollRuns PayrollRun[]        @relation("PreparedPayrollRuns")
 
   @@index([organisationId])
   @@index([email])
@@ -292,6 +307,7 @@ model Employee {
   position     Position?             @relation(fields: [positionId], references: [id], onDelete: Restrict)
   bankAccounts     EmployeeBankAccount[]
   salaryStructures SalaryStructure[]
+  payrollItems     PayrollItem[]
 
   @@unique([organisationId, employeeNumber])
   @@unique([organisationId, email])
@@ -376,6 +392,7 @@ model PayrollPeriod {
   updatedAt      DateTime            @updatedAt @map("updated_at")
 
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  payrollRuns  PayrollRun[]
 
   @@unique([organisationId, name])
   @@index([organisationId, startDate])
@@ -402,8 +419,69 @@ model StatutoryRuleVersion {
   updatedAt           DateTime     @updatedAt @map("updated_at")
 
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  payrollRuns  PayrollRun[]
 
   @@unique([organisationId, version])
   @@index([organisationId, effectiveFrom])
   @@map("statutory_rule_versions")
+}
+
+/// A calculated payroll run for a specific organisation and payroll period.
+model PayrollRun {
+  id                    String           @id @default(uuid()) @db.Uuid
+  organisationId        String           @map("organisation_id") @db.Uuid
+  payrollPeriodId       String           @map("payroll_period_id") @db.Uuid
+  statutoryRuleId       String           @map("statutory_rule_id") @db.Uuid
+  preparedById          String           @map("prepared_by_id") @db.Uuid
+  status                PayrollRunStatus @default(DRAFT)
+  employeeCount         Int              @default(0) @map("employee_count")
+  totalGross            Decimal          @default(0) @map("total_gross") @db.Decimal(18, 2)
+  totalTax              Decimal          @default(0) @map("total_tax") @db.Decimal(18, 2)
+  totalEmployeePension  Decimal          @default(0) @map("total_employee_pension") @db.Decimal(18, 2)
+  totalEmployerPension  Decimal          @default(0) @map("total_employer_pension") @db.Decimal(18, 2)
+  totalOtherDeductions  Decimal          @default(0) @map("total_other_deductions") @db.Decimal(18, 2)
+  totalDeductions       Decimal          @default(0) @map("total_deductions") @db.Decimal(18, 2)
+  totalNet              Decimal          @default(0) @map("total_net") @db.Decimal(18, 2)
+  calculationIssues     Json?            @map("calculation_issues")
+  calculatedAt          DateTime         @default(now()) @map("calculated_at")
+  createdAt             DateTime         @default(now()) @map("created_at")
+  updatedAt             DateTime         @updatedAt @map("updated_at")
+
+  organisation  Organisation         @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  payrollPeriod PayrollPeriod        @relation(fields: [payrollPeriodId], references: [id], onDelete: Restrict)
+  statutoryRule StatutoryRuleVersion @relation(fields: [statutoryRuleId], references: [id], onDelete: Restrict)
+  preparedBy    User                 @relation("PreparedPayrollRuns", fields: [preparedById], references: [id], onDelete: Restrict)
+  items         PayrollItem[]
+
+  @@unique([organisationId, payrollPeriodId])
+  @@index([organisationId, status])
+  @@map("payroll_runs")
+}
+
+/// Immutable calculation snapshot for a single employee within a payroll run.
+model PayrollItem {
+  id                  String   @id @default(uuid()) @db.Uuid
+  payrollRunId        String   @map("payroll_run_id") @db.Uuid
+  employeeId          String   @map("employee_id") @db.Uuid
+  salaryStructureId   String   @map("salary_structure_id") @db.Uuid
+  basicSalary         Decimal  @map("basic_salary") @db.Decimal(18, 2)
+  totalAllowances     Decimal  @map("total_allowances") @db.Decimal(18, 2)
+  grossSalary         Decimal  @map("gross_salary") @db.Decimal(18, 2)
+  payeTax             Decimal  @map("paye_tax") @db.Decimal(18, 2)
+  employeePension     Decimal  @map("employee_pension") @db.Decimal(18, 2)
+  employerPension     Decimal  @map("employer_pension") @db.Decimal(18, 2)
+  otherDeductions     Decimal  @map("other_deductions") @db.Decimal(18, 2)
+  totalDeductions     Decimal  @map("total_deductions") @db.Decimal(18, 2)
+  netSalary           Decimal  @map("net_salary") @db.Decimal(18, 2)
+  earningsBreakdown   Json     @map("earnings_breakdown")
+  deductionsBreakdown Json     @map("deductions_breakdown")
+  calculationInputs   Json     @map("calculation_inputs")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employee   Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([payrollRunId, employeeId])
+  @@index([employeeId])
+  @@map("payroll_items")
 }

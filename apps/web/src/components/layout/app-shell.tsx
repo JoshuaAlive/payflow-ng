@@ -3,6 +3,7 @@
 import {
   Briefcase,
   Building2,
+  Calculator,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -61,6 +62,17 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Salaries & Rules',
     href: '/salaries',
     icon: Wallet,
+    allowedRoles: [
+      'ORGANISATION_OWNER',
+      'COMPANY_ADMIN',
+      'PAYROLL_OFFICER',
+      'MANAGER_APPROVER',
+    ],
+  },
+  {
+    label: 'Payroll',
+    href: '/payroll',
+    icon: Calculator,
     allowedRoles: [
       'ORGANISATION_OWNER',
       'COMPANY_ADMIN',
