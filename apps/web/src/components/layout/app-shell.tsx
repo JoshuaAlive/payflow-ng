@@ -6,6 +6,7 @@ import {
   Calculator,
   CheckSquare,
   CreditCard,
+  FileText,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -98,6 +99,11 @@ const NAV_ITEMS: NavItem[] = [
       'PAYROLL_OFFICER',
       'MANAGER_APPROVER',
     ],
+  },
+  {
+    label: 'My Payslips',
+    href: '/my-payslips',
+    icon: FileText,
   },
   {
     label: 'Team & Invites',

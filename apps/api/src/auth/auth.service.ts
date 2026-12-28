@@ -730,6 +730,15 @@ export class AuthService {
         },
       });
 
+      await tx.employee.updateMany({
+        where: {
+          organisationId: invitation.organisationId,
+          email: invitation.email,
+          userId: null,
+        },
+        data: { userId: created.id },
+      });
+
       return created;
     });
 

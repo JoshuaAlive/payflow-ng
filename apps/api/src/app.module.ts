@@ -14,6 +14,7 @@ import { MailModule } from './notifications/mail.module';
 import { OrganisationsModule } from './organisations/organisations.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PayrollModule } from './payroll/payroll.module';
+import { PayslipsModule } from './payslips/payslips.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SalariesModule } from './salaries/salaries.module';
 import { UsersModule } from './users/users.module';
@@ -38,6 +39,7 @@ import { UsersModule } from './users/users.module';
     SalariesModule,
     PayrollModule,
     PaymentsModule,
+    PayslipsModule,
   ],
   providers: [
     {
